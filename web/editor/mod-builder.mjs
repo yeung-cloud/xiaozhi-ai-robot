@@ -15,7 +15,9 @@
 // Fallback when the version cannot be detected from the tools binary output.
 // The TOOL base class verifies $(MODDABLE)/tools/VERSION against the version
 // baked into the binary, so this must match vendor/tools.wasm.
-export const DEFAULT_TOOLS_VERSION = '9.0.0'
+import { MOD_HOST_API_RESOURCE, STACKCHAN_HOST_API_VERSION } from '../../firmware/host/app/mod-host-api.js'
+
+export const DEFAULT_TOOLS_VERSION = '10.1.1'
 
 export const DEFAULT_MOD_MANIFEST = {
   modules: {
@@ -23,16 +25,17 @@ export const DEFAULT_MOD_MANIFEST = {
   },
 }
 
-export function manifestForProjectAssets(assets = []) {
-  if (assets.length === 0) return DEFAULT_MOD_MANIFEST
+/** Create a MOD manifest that includes validated project resource paths. */
+export function manifestForProjectAssets(assets = [], { usbAudio = false } = {}) {
+  if (assets.length === 0 && !usbAudio) return DEFAULT_MOD_MANIFEST
   return {
     ...DEFAULT_MOD_MANIFEST,
-    resources: {
-      '*': assets.map((asset) => `./${validateProjectPath(asset.path)}`),
-    },
+    ...(assets.length ? { resources: { '*': assets.map((asset) => `./${validateProjectPath(asset.path)}`) } } : {}),
+    ...(usbAudio ? { config: { usbAudio: { enabled: true } } } : {}),
   }
 }
 
+/** Reject absolute paths, traversal, and invalid separators before writing project files. */
 function validateProjectPath(path) {
   const normalized = String(path ?? '')
   const segments = normalized.split('/')
@@ -48,6 +51,7 @@ function validateProjectPath(path) {
   return normalized
 }
 
+/** Normalize a user project name to a bounded toolchain-safe directory name. */
 export function buildDirectoryName(name) {
   const value = String(name ?? '')
     .normalize('NFKC')
@@ -57,6 +61,7 @@ export function buildDirectoryName(name) {
   return value || 'mod'
 }
 
+/** Write one validated project file into the compiler virtual filesystem. */
 function writeProjectFile(FS, projectDirectory, file) {
   const path = validateProjectPath(file.path)
   const parts = path.split('/')
@@ -86,6 +91,7 @@ export function findFileWithSuffix(paths, suffix) {
   return paths.find((path) => path.endsWith(suffix))
 }
 
+/** Collect generated file paths recursively from the compiler virtual filesystem. */
 function listFilesRecursively(FS, directory, results = []) {
   for (const name of FS.readdir(directory)) {
     if (name === '.' || name === '..') continue
@@ -96,6 +102,7 @@ function listFilesRecursively(FS, directory, results = []) {
   return results
 }
 
+/** Create an isolated compiler instance with its version file, directories, and log sinks. */
 async function instantiateTools(createTools, { toolsVersion, log }) {
   const tools = await createTools({
     print: (text) => log(text),
@@ -110,6 +117,7 @@ async function instantiateTools(createTools, { toolsVersion, log }) {
   return tools
 }
 
+/** Run one compiler command, log failures, and preserve the host process exit status. */
 function runTool(tools, argv, log) {
   log(`> ${argv.join(' ')}`)
   // when a tool exits non-zero, emscripten's node shim records the status in
@@ -156,7 +164,16 @@ export async function buildModArchive(
     const projectDirectory = `/mod/${buildDirectoryName(name)}`
     FS.mkdirTree(projectDirectory)
     for (const file of files) writeProjectFile(FS, projectDirectory, file)
-    FS.writeFile(`${projectDirectory}/manifest.json`, JSON.stringify(manifest, null, 2))
+    if (files.some((file) => file.path === MOD_HOST_API_RESOURCE || file.path.endsWith(`/${MOD_HOST_API_RESOURCE}`))) {
+      throw new TypeError(`reserved project resource: ${MOD_HOST_API_RESOURCE}`)
+    }
+    FS.writeFile(`${projectDirectory}/${MOD_HOST_API_RESOURCE}`, String(STACKCHAN_HOST_API_VERSION))
+    const resources = manifest.resources ?? {}
+    const buildManifest = {
+      ...manifest,
+      resources: { ...resources, '*': [...(resources['*'] ?? []), `./${MOD_HOST_API_RESOURCE}`] },
+    }
+    FS.writeFile(`${projectDirectory}/manifest.json`, JSON.stringify(buildManifest, null, 2))
     FS.writeFile(`${projectDirectory}/mod.js`, modJs)
     FS.chdir(projectDirectory)
 

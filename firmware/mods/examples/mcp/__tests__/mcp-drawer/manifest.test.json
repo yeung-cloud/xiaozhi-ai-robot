@@ -2,12 +2,12 @@
   "include": [
     "$(MODDABLE)/examples/manifest_base.json",
     "../../manifest.json",
-    "../../../../../host/modules/testing/manifest.json"
+    "../../../../../host/modules/testing/manifest.scoped-mod.json"
   ],
   "modules": {
     "face-state": "./face-state-stub",
     "mcp-server": "./mcp-server-stub",
-    "net": "./net-stub",
+    "ecma-wifi": "./wifi-stub",
     "main": "./mcp-drawer.test"
   },
   "defines": {

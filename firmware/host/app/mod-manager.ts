@@ -1,5 +1,7 @@
+import System from 'embedded:system'
 import Flash from 'flash'
 import { localize } from 'localization'
+import { checkModHostApi, STACKCHAN_HOST_API_VERSION } from 'mod-host-api'
 import { type ModFlash, validateXsaArchive, writeAndVerifyXsaArchive } from 'mod-installer'
 import type { Application as PiuApplication, Content as PiuContent } from 'piu/MC'
 import { Column, Container, Label, Scroller } from 'piu/MC'
@@ -8,11 +10,9 @@ import Timer from 'timer'
 import { ActionButton, ScreenHeader } from 'ui-controls'
 import { UI, uiStyles } from 'ui-theme'
 
-const runtime = globalThis as typeof globalThis & { System: { restart(): void } }
-
 export function startModManager(
   application: PiuApplication,
-  restart: () => void = () => runtime.System.restart(),
+  restart: () => void = () => System.restart?.(),
 ): Promise<'back'> {
   return new Promise((resolve) => {
     const styles = uiStyles()
@@ -132,6 +132,9 @@ export function startModManager(
         try {
           // ponytail: buffer one partition-sized XSA for this PoC; stream it when near-limit MODs exhaust heap.
           bytes = validateXsaArchive(SDCard.read(name, flash.byteLength), flash.byteLength, SDCard.xsVersionRange())
+          if (!checkModHostApi(bytes, STACKCHAN_HOST_API_VERSION).compatible) {
+            throw new Error(`incompatible host API; rebuild for host API ${STACKCHAN_HOST_API_VERSION}`)
+          }
         } catch (error) {
           trace(`[mods] ${name} rejected: ${String(error)}\n`)
           showError(localize('mods.rejected'), showList, () => showConfirmation(name))

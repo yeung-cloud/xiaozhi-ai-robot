@@ -28,6 +28,7 @@ type FaceViewAnchors = {
   FACE?: FaceViewCustomFace
   EFFECTS?: PiuContainer
   FACE_REGION?: DieRegion
+  HANDS?: PiuContent
 }
 
 type FaceViewBaseParams = CommonViewParams
@@ -36,6 +37,8 @@ type DieRegion = PiuContainer & { set: (x: number, y: number, w: number, h: numb
 export type FaceViewBaseCoordinates = { left: number; top: number }
 export type FaceViewCustomFaceBehavior = {
   readonly breathPixels?: number
+  /** False uses the incoming face coordinates instead of inheriting the outgoing origin. */
+  readonly preservePositionOnSwap?: boolean
   onFaceUpdate?: (container: PiuContainer, face: FaceState) => void
   rehydrate?: (container: PiuContainer, face: FaceState, palette?: FaceSkinPalette | null) => void
   getBaseCoordinates?: (container: PiuContainer) => FaceViewBaseCoordinates
@@ -46,6 +49,12 @@ export type FaceViewCustomFace = PiuContainer & { behavior?: FaceViewCustomFaceB
 type FaceEffectBehavior = {
   onFaceSkin?: (content: PiuContent, palette: FaceSkinPalette) => void
   onFaceState?: (content: PiuContent, face: FaceState) => void
+  setMotionsEnabled?: (content: PiuContent, enabled: boolean) => void
+}
+
+type FaceHandsBehavior = {
+  onHandAnimationChanged?: (content: PiuContent, animation: HandAnimationName) => boolean
+  setMotionsEnabled?: (content: PiuContent, enabled: boolean) => void
 }
 
 export type FaceViewParams = FaceViewBaseParams &
@@ -139,10 +148,12 @@ class FaceViewBehavior extends CommonViewBehavior {
   /** The face main component (FaceMainTemplate). Preserved across setMain swaps so the face can be restored. */
   faceMain: PiuContainer | null = null
   faceRegion: DieRegion | null = null
+  faceDefaultCoordinates = new WeakMap<FaceViewCustomFace, FaceViewBaseCoordinates>()
+  hands: PiuContent | null = null
   effects: PiuContainer | null = null
   effectsSet: Set<PiuContent> | null = null
-  effectsByKey: Map<string, PiuContent> | null = null
-  effectKeys: Map<PiuContent, string> | null = null
+  effectsByKey: Map<string | symbol, PiuContent> | null = null
+  effectKeys: Map<PiuContent, string | symbol> | null = null
   autoTheme = true
   lastPalette: FaceSkinPalette | null = null
   lastFaceState: FaceState | null = null
@@ -164,7 +175,9 @@ class FaceViewBehavior extends CommonViewBehavior {
     }
     this.face = data.FACE
     this.faceRegion = data.FACE_REGION
+    this.faceDefaultCoordinates.set(data.FACE, this.getFaceVisualCoordinates(data.FACE))
     this.effects = data.EFFECTS
+    this.hands = data.HANDS ?? data.EFFECTS.content?.('hands') ?? null
     this.effectsSet = new Set()
     this.effectsByKey = new Map()
     this.effectKeys = new Map()
@@ -213,10 +226,16 @@ class FaceViewBehavior extends CommonViewBehavior {
   }
 
   setHandAnimation(animation: HandAnimationName): void {
+    const hands = this.hands
+    if (hands) {
+      const behavior = hands.behavior as FaceHandsBehavior | undefined
+      behavior?.onHandAnimationChanged?.(hands, animation)
+      return
+    }
     this.effects?.distribute('onHandAnimationChanged', animation)
   }
 
-  addEffect(effect: PiuContent, key?: string): void {
+  addEffect(effect: PiuContent, key?: string | symbol): void {
     if (!this.effects) return
     const effectsSet = this.getEffectsSet()
     const effectsByKey = this.getEffectsByKey()
@@ -284,6 +303,7 @@ class FaceViewBehavior extends CommonViewBehavior {
       behavior?.onFaceSkin?.(effect, this.lastPalette)
     }
     behavior?.onFaceState?.(effect, this.lastFaceState ?? createFaceState())
+    behavior?.setMotionsEnabled?.(effect, this.faceMotionEnabled)
   }
 
   setFace(face: FaceViewCustomFace): void {
@@ -293,7 +313,14 @@ class FaceViewBehavior extends CommonViewBehavior {
       ? (((currentFace as PiuContent & { container?: PiuContainer }).container ??
           this.faceRegion) as PiuContainer | null)
       : null
-    const currentCoordinates = currentFace ? this.getFaceVisualCoordinates(currentFace) : null
+    const faceDefaultCoordinates = this.getFaceDefaultCoordinates(face)
+    const currentCoordinates =
+      faceBehavior(face)?.preservePositionOnSwap === false ||
+      (currentFace && faceBehavior(currentFace)?.preservePositionOnSwap === false)
+        ? faceDefaultCoordinates
+        : currentFace
+          ? this.getFaceVisualCoordinates(currentFace)
+          : null
     this.face = face
     this.prepareFaceForRegion(face, currentCoordinates)
     faceBehavior(face)?.setMotionsEnabled?.(face, this.faceMotionEnabled)
@@ -326,6 +353,15 @@ class FaceViewBehavior extends CommonViewBehavior {
     this.faceMotionEnabled = enabled
     const face = this.face
     if (face) faceBehavior(face)?.setMotionsEnabled?.(face, enabled)
+    const hands = this.hands
+    if (hands) {
+      const behavior = hands.behavior as FaceHandsBehavior | undefined
+      behavior?.setMotionsEnabled?.(hands, enabled)
+    }
+    for (const effect of this.getEffectsSet()) {
+      const behavior = effect.behavior as FaceEffectBehavior | undefined
+      behavior?.setMotionsEnabled?.(effect, enabled)
+    }
   }
 
   /** Restore the face main component (e.g. after a dialog was shown via setMain) and resync its state. */
@@ -347,6 +383,15 @@ class FaceViewBehavior extends CommonViewBehavior {
     }
   }
 
+  private getFaceDefaultCoordinates(face: FaceViewCustomFace): FaceViewBaseCoordinates {
+    let coordinates = this.faceDefaultCoordinates.get(face)
+    if (!coordinates) {
+      coordinates = readFaceBaseCoordinates(face)
+      this.faceDefaultCoordinates.set(face, coordinates)
+    }
+    return coordinates
+  }
+
   private prepareFaceForRegion(face: FaceViewCustomFace, visualCoordinates: FaceViewBaseCoordinates | null): void {
     if (!this.faceRegion || !visualCoordinates) {
       if (visualCoordinates) setFaceBaseCoordinates(face, visualCoordinates.left, visualCoordinates.top)
@@ -362,12 +407,12 @@ class FaceViewBehavior extends CommonViewBehavior {
     return this.effectsSet
   }
 
-  private getEffectsByKey(): Map<string, PiuContent> {
+  private getEffectsByKey(): Map<string | symbol, PiuContent> {
     if (!this.effectsByKey) this.effectsByKey = new Map()
     return this.effectsByKey
   }
 
-  private getEffectKeys(): Map<PiuContent, string> {
+  private getEffectKeys(): Map<PiuContent, string | symbol> {
     if (!this.effectKeys) this.effectKeys = new Map()
     return this.effectKeys
   }
@@ -401,7 +446,10 @@ export const FaceMainTemplate: TemplateFunction<FaceViewParams, PiuContainer> = 
       $.FACE_REGION = faceRegion
     }
     faceRegion.add(face)
-    const hands = new Hands({})
+    const hands = new Hands($, { anchor: 'HANDS' })
+    if (!$.HANDS) {
+      $.HANDS = hands
+    }
     const effects =
       $.effects ??
       new Container($, {

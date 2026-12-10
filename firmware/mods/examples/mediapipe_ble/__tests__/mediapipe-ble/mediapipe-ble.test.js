@@ -1,6 +1,7 @@
 import { Emotion } from 'face-state'
 import { handPairFromTracking, handSpriteForFingerCount, parseTrackingPayload } from 'mediapipe-tracking-message'
 import { TrackingReceiver } from 'mediapipe-tracking-receiver'
+import mod from 'mod'
 import { assert, equal } from 'testing/assert'
 
 trace('=== MediaPipe BLE receiver test ===\n')
@@ -40,7 +41,7 @@ const legacy = parseTrackingPayload({
 })
 assert(legacy, 'version 1 payload should remain compatible')
 equal(legacy.face.yaw, 0.75, 'legacy yaw should remain clamped')
-equal(legacy.face.pitch, -Math.PI / 2, 'legacy pitch should use the expanded driver-compatible clamp')
+equal(legacy.face.pitch, -Math.PI / 2, 'legacy pitch should retain the tracking protocol range')
 equal(legacy.emotion, 'neutral', 'legacy face emotion should become an explicit delta')
 
 const pair = handPairFromTracking(parsed.hands)
@@ -84,7 +85,7 @@ const robot = {
   motion: {
     setTorque(value) {
       torqueStates.push(value)
-      return { catch() {} }
+      return Promise.resolve({ ok: true, value: undefined })
     },
     setPose(value, duration) {
       poseRotations.push(value.rotation)
@@ -123,7 +124,7 @@ equal(poses[0].duration, 0.12, 'tracking pose should overlap the 100 ms servo co
 equal(poses[0].value.rotation.y, 0.75, 'first control tick should apply the latest yaw without filter lag')
 assert(
   Math.abs(poses[0].value.rotation.p + Math.PI / 2) < 0.001,
-  'upward pitch should reach the servo driver at approximately -90 degrees',
+  'upward pitch request should reach the motion capability before hardware-specific driver clamping',
 )
 equal(emotions[0], Emotion.HAPPY, 'happy state should set happy emotion')
 equal(eyeStates[0].key, 'left', 'left eye opening should update independently')
@@ -148,7 +149,7 @@ assert(
 equal(emotions.length, 1, 'face-only packets should preserve emotion')
 equal(handStates.length, 1, 'face-only packets should preserve hand state')
 equal(poses.length, 1, 'the latest face update should be coalesced while the servo is busy')
-poseCompletions[0].resolve()
+poseCompletions[0].resolve({ ok: true, value: undefined })
 equal(poses.length, 2, 'the coalesced latest face update should run as soon as the pose Promise resolves')
 equal(poses[1].value.rotation.y, -0.75, 'coalescing should retain the latest yaw')
 equal(poses[1].value.rotation.p, 0.5, 'coalescing should retain the latest pitch')
@@ -156,7 +157,7 @@ poseCompletions[1].reject(new Error('servo timeout'))
 receiver.tick(350)
 equal(poses.length, 3, 'a rejected pose Promise should release the slot and retry the latest pose')
 equal(poses[2].value.rotation.y, -0.75, 'a retry should retain the latest coalesced yaw')
-poseCompletions[2].resolve()
+poseCompletions[2].resolve({ ok: true, value: undefined })
 
 receiver.tick(1249)
 equal(handStates.length, 1, 'receiver should retain visual state before the timeout')
@@ -169,4 +170,43 @@ equal(eyeStates[eyeStates.length - 1].value, 1, 'timeout should reopen the right
 equal(mouthStates[mouthStates.length - 1], 0, 'timeout should close the mouth')
 equal(Object.keys(handStates[handStates.length - 1]).length, 0, 'timeout should hide both hands')
 
-trace('ok\n')
+let effect
+let removedEffect
+let closeCount = 0
+let unsubscribeCount = 0
+await mod.onContextCreated({
+  connectivity: {
+    localPeer: {
+      async open() {
+        return {
+          ok: true,
+          value: {
+            subscribe() {
+              return () => unsubscribeCount++
+            },
+            close() {
+              closeCount++
+            },
+          },
+        }
+      },
+    },
+  },
+  motion: robot.motion,
+  face: robot.face,
+  ui: {
+    addEffect(value) {
+      effect = value
+    },
+    removeEffect(value) {
+      removedEffect = value
+    },
+  },
+})
+assert(effect, 'tracking setup should install the hands effect')
+await mod.onClose()
+equal(removedEffect, effect, 'disposal should remove the hands effect')
+equal(closeCount, 1, 'disposal should close the tracking session')
+equal(unsubscribeCount, 1, 'disposal should remove the tracking subscription')
+
+trace('@@STACKCHAN_TEST:PASS@@\n')

@@ -1,6 +1,10 @@
 {
   "platforms": {
     "esp32/m5stack": {
+      "dependency": [{ "idf": "esp_driver_dac" }],
+      "resources": {
+        "~": "$(MODDABLE)/examples/assets/sounds/bflatmajor"
+      },
       "config": {
         "driver": {
           "pwmPan": 5,
@@ -23,7 +27,7 @@
           "initial": 512,
           "incremental": 64
         },
-        "stack": 512,
+        "stack": 1024,
         "keys": {
           "available": 512
         }
@@ -53,7 +57,7 @@
           "initial": 512,
           "incremental": 64
         },
-        "stack": 512,
+        "stack": 1024,
         "keys": {
           "available": 512
         }
@@ -83,6 +87,7 @@
           "incremental": 1280
         },
         "stack": 768,
+        "nativeStack": 15360,
         "keys": {
           "initial": 32,
           "incremental": 32
@@ -109,7 +114,8 @@
         "ft6206": {
           "hz": 400000
         }
-      }
+      },
+      "include": ["../core_s3_audioout/manifest.json"]
     },
     "esp32/m5stackchan_cores3": {
       "creation": {
@@ -123,6 +129,7 @@
           "incremental": 1280
         },
         "stack": 768,
+        "nativeStack": 15360,
         "keys": {
           "initial": 32,
           "incremental": 32
@@ -141,6 +148,7 @@
           "incremental": 1280
         },
         "stack": 768,
+        "nativeStack": 15360,
         "keys": {
           "initial": 32,
           "incremental": 32

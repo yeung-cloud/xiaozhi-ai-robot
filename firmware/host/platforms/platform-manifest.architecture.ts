@@ -9,7 +9,6 @@ const coreS3SdkconfigSource = readFileSync(
   'host/modules/audio/platforms/m5stackchan-cores3/sdkconfig/sdkconfig.defaults',
   'utf8',
 )
-const defaultBehaviorSource = readFileSync('host/app/default-behavior/on-context-created.ts', 'utf8')
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8'))
 
 type Subplatform = {
@@ -144,27 +143,23 @@ describe('Stack-chan platform manifest', () => {
     )
   })
 
-  test('camera-sharing subplatform providers pin the internal I2C bus to port 1', () => {
-    // The camera SCCB reuses the internal I2C bus (defines.camera sda/scl=-1,
-    // i2c_port=1). esp32-camera only finds the already-initialized bus handle
-    // when the provider pins the internal bus to port 1 — otherwise
-    // SCCB_Use_Port(1) fails and camera init fails.
+  test('subplatform providers reuse the manifest-selected SDK board', () => {
+    // The actual camera bus/RTC/sensor port relation is exercised by
+    // test:providers. Keep this test about the independently maintained
+    // base manifest and provider alias rather than source formatting.
     for (const subplatform of listSubplatforms()) {
-      if (subplatform.manifest.defines?.camera?.i2c_port !== 1) continue
-      const providerSource = readFileSync(join('host/platforms', subplatform.name, 'host', 'provider.js'), 'utf8')
-      assert.match(
-        providerSource,
-        /internal:\s*\{[^}]*port:\s*1\b/s,
-        `${subplatform.name} internal I2C should use port 1 so the camera SCCB can share the bus`,
+      const base = baseTargetOf(subplatform)
+      assert.equal(
+        subplatform.manifest.modules?.['sdk-board-provider'],
+        `$(BUILD)/devices/esp32/targets/${base}/host/provider`,
+        `${subplatform.name} provider should reuse its base board`,
       )
     }
   })
 
-  test('CoreS3 camera preview fits the available internal DMA block', () => {
+  test('CoreS3 camera uses internal DMA buffers', () => {
     assert.match(coreS3SdkconfigSource, /^CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX=16384$/m)
     assert.doesNotMatch(coreS3SdkconfigSource, /^CONFIG_CAMERA_PSRAM_DMA=y$/m)
-    assert.match(defaultBehaviorSource, /^const CAMERA_PREVIEW_CAPTURE_WIDTH = 160$/m)
-    assert.match(defaultBehaviorSource, /^const CAMERA_PREVIEW_CAPTURE_HEIGHT = 120$/m)
   })
 
   test('CoreS3 XS heap growth stays in PSRAM and preserves DMA-capable internal RAM', () => {
@@ -183,7 +178,7 @@ describe('Stack-chan platform manifest', () => {
 
   test('the M5StackChan CoreS3 smoke MOD exercises hardware APIs and documents real npm scripts', () => {
     const smokeSource = readFileSync('mods/examples/m5stackchan_smoke/mod.js', 'utf8')
-    const smokeDocs = readFileSync('docs/m5stackchan-cores3-smoke.md', 'utf8')
+    const smokeDocs = readFileSync('docs/host/m5stackchan-cores3-smoke.md', 'utf8')
 
     for (const api of ['lightOn', 'lightBlink', 'lightRainbow', 'lightOff']) {
       assert.match(

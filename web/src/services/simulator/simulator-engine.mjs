@@ -1,3 +1,5 @@
+import { STACKCHAN_HOST_API_VERSION } from '../../../../firmware/host/app/mod-host-api.js'
+import { checkModHostApi } from '../../../editor/mod-host-api.mjs'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -8,6 +10,7 @@ import {
   createHostAudioInBridge,
   createHostAudioOutBridge,
   createHostButtonBridge,
+  createHostGestureBridge,
   createHostCameraBridge,
   createHostDriverBridge,
   installModArchiveIntoWasm,
@@ -33,6 +36,7 @@ import {
   stepRotationToward,
 } from '../../../simulator/geometry.mjs'
 import { createModStorage } from '../../../simulator/mod-storage.mjs'
+import { FirmwareReadiness } from './firmware-readiness.mjs'
 
 const DRIVER_MAX_ANGULAR_SPEED = 2.4
 
@@ -351,12 +355,13 @@ class StackchanScene {
   }
 }
 
-class WasmView {
+export class WasmView {
   constructor({
     scene,
     screen,
     modStorage,
     hostBridge,
+    clearGestures,
     runtimeBaseUrl,
     onStatus = () => {},
     onTrace = () => {},
@@ -367,6 +372,7 @@ class WasmView {
     this.scene = scene
     this.screen = screen
     this.modStorage = modStorage
+    this.clearGestures = clearGestures
     this.runtimeBaseUrl = runtimeBaseUrl
     this.onStatus = onStatus
     this.onTrace = onTrace
@@ -384,8 +390,19 @@ class WasmView {
     this.when = 0
     this.image = null
     this.bufferChangeCount = 0
-    this.pendingReadyInstallation = null
-    this.readyTimeout = 0
+    this.readiness = new FirmwareReadiness({
+      onReady: (installation) => this.#reportReady(installation),
+      onFailure: () => {
+        const error = new Error('ファームウェアの起動に失敗しました')
+        this.onStatus({ status: 'error', code: 'firmware-startup-failed' })
+        this.onError(error)
+      },
+      onTimeout: () => {
+        const error = new Error('ファームウェアの起動準備がタイムアウトしました')
+        this.onStatus({ status: 'error', code: 'firmware-ready-timeout' })
+        this.onError(error)
+      },
+    })
 
     this.#bindTouches()
   }
@@ -415,7 +432,7 @@ class WasmView {
 
   dispose() {
     this.disposed = true
-    this.#clearPendingReady()
+    this.readiness.clear()
     this.fxMainQuit?.()
     for (const [eventName, handler] of Object.entries(this.touchHandlers ?? {})) {
       this.screen.removeEventListener(eventName, handler)
@@ -462,10 +479,10 @@ class WasmView {
       this.fxMainQuit = this.mc._fxMainQuit
       this.fxMainTouch = this.mc._fxMainTouch
       const installation = await this.installSavedModArchive()
-      this.#awaitFirmwareReady(installation.result)
+      this.readiness.start(installation.result)
       this.launch(installation.pointer)
     } catch (error) {
-      this.#clearPendingReady()
+      this.readiness.clear()
       console.error('[bridge] WASM load failed', error)
       this.onStatus({ status: 'error', code: 'wasm-load-failed' })
       this.#drawFallbackFace()
@@ -476,6 +493,12 @@ class WasmView {
   async installSavedModArchive() {
     try {
       const installedMod = await this.modStorage.loadInstalledMod()
+      if (installedMod && !checkModHostApi(new Uint8Array(installedMod.bytes), STACKCHAN_HOST_API_VERSION).compatible) {
+        const error = `ホスト API ${STACKCHAN_HOST_API_VERSION} 用に MOD を再ビルドしてください`
+        const result = { status: 'error', error }
+        this.onModInstallStatus(result, installedMod)
+        return { pointer: undefined, result }
+      }
       const result = installModArchiveIntoWasm(this.mc, installedMod)
       console.log('[bridge] MOD archive install', result)
       this.onModInstallStatus(result, installedMod)
@@ -492,36 +515,20 @@ class WasmView {
   }
 
   #reportReady(installation) {
-    this.#clearPendingReady()
     this.runCount += 1
     this.onReady({ runCount: this.runCount, installation })
   }
 
-  #awaitFirmwareReady(installation) {
-    this.#clearPendingReady()
-    this.pendingReadyInstallation = installation
-    this.readyTimeout = window.setTimeout(() => {
-      if (!this.pendingReadyInstallation) return
-      this.#clearPendingReady()
-      const error = new Error('ファームウェアの起動準備がタイムアウトしました')
-      this.onStatus({ status: 'error', code: 'firmware-ready-timeout' })
-      this.onError(error)
-    }, 30_000)
-  }
-
-  #clearPendingReady() {
-    if (this.readyTimeout) window.clearTimeout(this.readyTimeout)
-    this.readyTimeout = 0
-    this.pendingReadyInstallation = null
-  }
-
   #handleFirmwarePrint(text) {
+    if (String(text).trim() === '[system] restart') {
+      queueMicrotask(() => {
+        if (!this.disposed) this.restart().catch(this.onError)
+      })
+    }
     this.#applyFirmwareDriverTrace(text)
     this.#appendTrace(text)
     console.log(`[firmware] ${text}`)
-    if (String(text).includes('[main] app behaviors ready') && this.pendingReadyInstallation) {
-      this.#reportReady(this.pendingReadyInstallation)
-    }
+    this.readiness.onTrace(text)
   }
 
   #handleFirmwareError(text) {
@@ -570,6 +577,7 @@ class WasmView {
   }
 
   launch(archive) {
+    this.clearGestures()
     console.log('[bridge] launch', {
       width: this.screen.width,
       height: this.screen.height,
@@ -586,6 +594,7 @@ class WasmView {
       throw new Error('WASM is not ready')
     }
     console.log('[bridge] restart simulator')
+    this.clearGestures()
     this.fxMainQuit?.()
     this.interval = 0
     this.when = 0
@@ -594,11 +603,11 @@ class WasmView {
     this.screen.getContext('2d').clearRect(0, 0, this.screen.width, this.screen.height)
     this.scene.markScreenDirty()
     const installation = await this.installSavedModArchive()
-    this.#awaitFirmwareReady(installation.result)
+    this.readiness.start(installation.result)
     try {
       this.launch(installation.pointer)
     } catch (error) {
-      this.#clearPendingReady()
+      this.readiness.clear()
       throw error
     }
   }
@@ -764,6 +773,7 @@ export class SimulatorEngine {
     this.onError = onError
     this.modStorage = modStorage
     this.buttonBridge = createHostButtonBridge({ logger: (message) => this.onTrace(message) })
+    this.gestureBridge = createHostGestureBridge()
     this.audioOutBridge = createHostAudioOutBridge()
     this.audioInBridge = createHostAudioInBridge()
     this.cameraBridge = createHostCameraBridge()
@@ -774,6 +784,7 @@ export class SimulatorEngine {
     })
     this.hostBridge = {
       Button: this.buttonBridge.Button,
+      Gestures: this.gestureBridge.Gestures,
       AudioOut: this.audioOutBridge,
       AudioIn: this.audioInBridge,
       Camera: this.cameraBridge,
@@ -784,6 +795,7 @@ export class SimulatorEngine {
       screen,
       modStorage: this.modStorage,
       hostBridge: this.hostBridge,
+      clearGestures: this.gestureBridge.clear,
       runtimeBaseUrl,
       onStatus,
       onTrace,
@@ -832,6 +844,9 @@ export class SimulatorEngine {
 
   async installMod(file) {
     const bytes = new Uint8Array(await file.arrayBuffer())
+    if (!checkModHostApi(bytes, STACKCHAN_HOST_API_VERSION).compatible) {
+      throw new Error(`ホスト API ${STACKCHAN_HOST_API_VERSION} 用に MOD を再ビルドしてください`)
+    }
     const installedMod = await this.modStorage.saveInstalledMod({ name: file.name, bytes })
     this.onModStatus({ status: 'restarting' }, installedMod)
     await this.wasmView.restart()
@@ -864,10 +879,15 @@ export class SimulatorEngine {
     this.buttonBridge.push(name)
   }
 
+  pushGesture(name) {
+    if (!this.disposed) this.gestureBridge.push(name)
+  }
+
   dispose() {
     if (this.disposed) return
     this.disposed = true
     if (this.animationFrame) window.cancelAnimationFrame(this.animationFrame)
+    this.gestureBridge.clear()
     this.unbindViewport?.()
     this.wasmView.dispose()
     this.scene.dispose()

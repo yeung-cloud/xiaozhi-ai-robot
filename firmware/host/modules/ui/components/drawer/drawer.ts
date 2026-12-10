@@ -1,4 +1,3 @@
-import { localize } from 'localization'
 import {
   Column,
   Container,
@@ -13,7 +12,7 @@ import {
 } from 'piu/MC'
 import Timeline from 'piu/Timeline'
 import { type IconName, IconView } from 'ui-controls'
-import { UI, uiFont } from 'ui-theme'
+import { UI, uiFont, uiStyles } from 'ui-theme'
 
 export type { IconName } from 'ui-controls'
 
@@ -22,6 +21,11 @@ export type DrawerOption = {
   label: string
   color?: string
 }
+
+export type DrawerActionEvent = Readonly<{
+  key: string
+  value?: string
+}>
 
 export type DrawerButtonViewSpec = {
   key: string
@@ -54,11 +58,12 @@ function getDrawerSkins(): DrawerSkins {
   const font = uiFont()
   if (cachedSkins && cachedFont === font) return cachedSkins
   cachedFont = font
+  const styles = uiStyles()
   cachedSkins = {
     scrollerSkin: new Skin({ fill: UI.colors.surface }),
     drawerSkin: new Skin({ fill: UI.colors.surface }),
-    drawerButtonSkin: new Skin({ fill: UI.colors.surface }),
-    drawerButtonPressedSkin: new Skin({ fill: UI.colors.surfacePressed }),
+    drawerButtonSkin: styles.row,
+    drawerButtonPressedSkin: styles.rowPressed,
     drawerButtonStyle: new Style({ font, color: UI.colors.text, horizontal: 'left' }),
     toggleOnSkin: new Skin({ fill: UI.colors.success }),
     toggleOffSkin: new Skin({ fill: UI.colors.disabled }),
@@ -185,7 +190,7 @@ const DrawerButton = Container.template(($: DrawerButtonViewSpec) => {
           if (this.kind === 'choice' || this.kind === 'swatch') {
             content.bubble('onDrawerChoiceOpen', this.action)
           } else {
-            content.bubble(this.action)
+            content.bubble('onDrawerAction', { key: this.action } satisfies DrawerActionEvent)
           }
         }
         this.moved = false
@@ -260,16 +265,7 @@ const DrawerChoiceBack = Container.template(() => {
     height: 44,
     active: true,
     skin: skins.drawerButtonSkin,
-    contents: [
-      new Label(null, {
-        left: 12,
-        right: 12,
-        top: 0,
-        bottom: 0,
-        string: localize('drawer.back'),
-        style: skins.drawerButtonStyle,
-      }),
-    ],
+    contents: [new IconView({ icon: 'back', enabled: true, selected: false }, { left: 6, top: 6 })],
     Behavior: class extends Behavior {
       startX = 0
       startY = 0
@@ -443,7 +439,7 @@ export const Drawer: DrawerTemplateCtor = Container.template((d: DrawerDictionar
         if (button) button.value = selection.value
         const list = this.getButtonList(container)
         if (list) this.renderButtons(list)
-        container.bubble(selection.key, selection.value)
+        container.bubble('onDrawerAction', { key: selection.key, value: selection.value } satisfies DrawerActionEvent)
         return true
       }
       renderButtons(list: PiuContainer) {
