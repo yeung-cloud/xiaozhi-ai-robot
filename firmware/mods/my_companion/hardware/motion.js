@@ -1,5 +1,10 @@
 import Timer from 'timer'
 
+function unwrap(result) {
+  if (result?.ok === false) throw new Error(result.error?.message ?? result.error?.code ?? 'motion failed')
+  return result
+}
+
 // MOD-owned pose names translated exclusively to the host MotionCapability.
 export class MotionController {
   constructor(motion, options, logger, onAction) {
@@ -43,10 +48,10 @@ export class MotionController {
     this.logger.debug(action)
     try {
       this.motion.lookAway()
-      await this.motion.setTorque(true)
+      unwrap(await this.motion.setTorque(true))
       if (this.closed) return
       const seconds = Math.max(0.5, Math.min(1, this.options.durationSeconds))
-      await this.motion.setPose({ rotation: this.poses[action] }, seconds)
+      unwrap(await this.motion.setPose({ rotation: this.poses[action] }, seconds))
       if (this.closed) return
       // setPose resolves on driver acknowledgement, not physical movement completion.
       await new Promise((resolve) => {
@@ -64,7 +69,7 @@ export class MotionController {
       this.logger.error(String(error))
     } finally {
       try {
-        await this.motion.setTorque(false)
+        unwrap(await this.motion.setTorque(false))
       } catch (error) {
         this.logger.error(`torque off: ${String(error)}`)
       }

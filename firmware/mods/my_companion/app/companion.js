@@ -152,12 +152,17 @@ export class Companion {
   bindButton(name, action) {
     const button = this.robot.input.button?.[name]
     if (!button) return
-    const previous = button.onEvent
     const handler = (event) => {
       if (event.pressed) action()
     }
-    button.onEvent = handler
-    this.bindings.push({ button, previous, handler })
+    if (typeof button.subscribe === 'function') {
+      const unsubscribe = button.subscribe(handler)
+      this.bindings.push({ button, unsubscribe })
+    } else {
+      const previous = button.onEvent
+      button.onEvent = handler
+      this.bindings.push({ button, previous, handler })
+    }
     this.logger.debug(`input=${name}`)
   }
 
@@ -183,8 +188,14 @@ export class Companion {
     this.networkStatus = WiFiStatus.DISCONNECTED
     if (this.timer !== null) Timer.clear(this.timer)
     this.timer = null
-    for (const { button, previous, handler } of this.bindings) {
-      if (button.onEvent === handler) button.onEvent = previous
+    for (const { button, previous, handler, unsubscribe } of this.bindings) {
+      if (unsubscribe) {
+        try {
+          unsubscribe()
+        } catch (error) {
+          this.logger.error(`unsubscribe: ${String(error)}`)
+        }
+      } else if (button.onEvent === handler) button.onEvent = previous
     }
     this.bindings.length = 0
     for (const key of this.drawerKeys) this.robot.ui.drawer.removeDrawerButton(key)

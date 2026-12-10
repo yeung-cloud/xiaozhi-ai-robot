@@ -1,8 +1,7 @@
-import SNTP from 'sntp'
 import Time from 'time'
 import Timer from 'timer'
 
-// Source: SDK modules/network/sntp/sntp.js. This is NOT authenticated time.
+// host/modules/connectivity/network-service.ts uses the ECMA-419 NTP client for unauthenticated time.
 export function createTimeRuntime(host = 'pool.ntp.org') {
   return {
     timer: Timer,
@@ -17,23 +16,26 @@ export function createTimeRuntime(host = 'pool.ntp.org') {
       const close = () => {
         if (closed) return
         closed = true
-        client?.close()
+        const current = client
         client = null
+        current?.close()
       }
-      client = new SNTP({ host }, (message, seconds) => {
-        if (closed) return
-        if (message === SNTP.time) {
-          // SDK closes itself before notifying time. Do not close its native socket twice.
-          closed = true
-          client = null
-          callback(null, seconds)
-        } else if (message === SNTP.error) {
-          // failed() closes after this callback returns.
-          closed = true
-          client = null
-          callback('TIME_SYNC_ERROR')
-        }
-      })
+      const provider = device.network.ntp.client
+      client = new provider.io({ ...provider, servers: [host] })
+      try {
+        client.getTime((error, value) => {
+          if (closed) return
+          close()
+          if (error || typeof value !== 'number' || !Number.isFinite(value)) {
+            callback('TIME_SYNC_ERROR')
+            return
+          }
+          callback(null, Math.floor(value / 1000))
+        })
+      } catch (error) {
+        close()
+        throw error
+      }
       return { close }
     },
   }
