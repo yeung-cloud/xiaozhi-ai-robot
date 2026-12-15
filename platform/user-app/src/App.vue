@@ -1,78 +1,75 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onUnmounted, ref } from 'vue'
 import Login from './Login.vue'
-import { Empty as VanEmpty } from 'vant'
-import 'vant/es/empty/style'
+import Bind from './Bind.vue'
+import Devices from './Devices.vue'
+import { api, message, tokens, type Tokens } from './session'
 
-const tokens = ref<{ accessToken: string; refreshToken: string }>()
+const bind = ref(false)
+const proof = ref<string>()
 const error = ref('')
+
+function readLocation() {
+  bind.value = location.pathname === '/bind'
+  const params = new URLSearchParams(location.search)
+  proof.value = bind.value ? params.get('t') ?? undefined : undefined
+  if (bind.value && params.has('t')) history.replaceState(null, '', '/bind')
+}
+
+function login(value: Tokens, returned?: string) {
+  const pending = proof.value
+  readLocation()
+  if (bind.value) proof.value = returned ?? proof.value ?? pending
+  tokens.value = value
+}
+
+function navigate(path: string) {
+  history.pushState(null, '', path)
+  readLocation()
+}
+
 async function logout() {
-  if (!tokens.value) return
-  const revoke = (access: string) => fetch('/api/app/auth/logout', {
-    method: 'POST', headers: { Authorization: 'Bearer ' + access },
-  })
   try {
-    let response = await revoke(tokens.value.accessToken)
-    if (response.status === 401) {
-      const refresh = await fetch('/api/app/auth/refresh', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: tokens.value.refreshToken }),
-      })
-      if (refresh.ok) {
-        tokens.value = await refresh.json()
-        response = await revoke(tokens.value!.accessToken)
-      } else if (refresh.status !== 401) throw new Error()
-    }
-    if (!response.ok && response.status !== 401) throw new Error()
+    await api('/auth/logout', 'POST')
     tokens.value = undefined
+    proof.value = undefined
     error.value = ''
-  } catch {
-    error.value = '退出失败，请重试'
+  } catch (e) {
+    error.value = message(e)
   }
 }
+
+readLocation()
+window.addEventListener('popstate', readLocation)
+onUnmounted(() => window.removeEventListener('popstate', readLocation))
 </script>
 
 <template>
   <main>
-    <Login v-if="!tokens" @login="tokens = $event" />
+    <Login v-if="!tokens" :pairing-token="proof" @login="login" />
     <template v-else>
-    <button style="float:right" @click="logout">退出登录</button>
-    <p role="alert">{{ error }}</p>
-    <h1>我的小智</h1>
-    <VanEmpty description="还没有绑定设备">
-      <template #image>
-        <svg viewBox="0 0 160 160" aria-hidden="true">
-          <ellipse cx="80" cy="137" rx="45" ry="5" fill="#dceae7" />
-          <path d="M80 52V30" stroke="#173853" stroke-width="5" />
-          <circle cx="80" cy="25" r="7" fill="#10a789" />
-          <rect x="20" y="42" width="120" height="86" rx="28" fill="white" />
-          <rect x="30" y="52" width="100" height="66" rx="20" fill="#173853" />
-          <path d="M58 77v11m44-11v11M74 96q6 6 12 0" stroke="#74ead3"
-            stroke-width="5" stroke-linecap="round" fill="none" />
-        </svg>
-      </template>
-    </VanEmpty>
+      <header>
+        <button v-if="bind" @click="navigate('/')">‹ 我的设备</button>
+        <strong v-else>我的小智</strong>
+        <button @click="logout">退出登录</button>
+      </header>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <Bind v-if="bind" :token="proof" @done="navigate('/')" @clear="proof = undefined" />
+      <Devices v-else @bind="navigate('/bind')" />
     </template>
   </main>
 </template>
 
 <style>
-body {
-  margin: 0;
-  background: #f3f9f8;
-  color: #173853;
-  font-family: system-ui, sans-serif;
-}
-
-main {
-  --van-empty-description-color: #526c73;
-  margin: auto;
-  max-width: 480px;
-  padding: calc(28px + env(safe-area-inset-top)) 24px env(safe-area-inset-bottom);
-}
-
-h1 {
-  font-size: 26px;
-  margin: 0 0 12vh;
-}
+body { margin: 0; background: #f3f9f8; color: #173853; font-family: system-ui, sans-serif; }
+main { margin: auto; max-width: 460px; padding: calc(24px + env(safe-area-inset-top)) 22px calc(28px + env(safe-area-inset-bottom)); }
+h1 { font-size: 26px; margin: 0 0 20px; }
+header, .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+header { margin-bottom: 40px; }
+header strong { font-size: 22px; }
+button:not(.van-button) { background: transparent; border: 0; padding: 10px 0; font: inherit; color: #087966; cursor: pointer; }
+button:disabled { opacity: .45; }
+.panel { padding: 22px; margin: 16px 0; background: white; border-radius: 20px; box-shadow: 0 5px 20px #164e4409; overflow-wrap: anywhere; }
+p { color: #526c73; line-height: 1.65; }
+[role=alert] { color: #a33c22; }
 </style>

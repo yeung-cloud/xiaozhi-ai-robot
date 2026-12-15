@@ -8,6 +8,7 @@ export type Device = {
   serialNo: string | null
   status: 'UNBOUND' | 'BOUND' | 'DISABLED'
   activeCredentials: number
+  online: boolean
   nickname: string | null
   firmwareVersion: string | null
   modVersion: string | null

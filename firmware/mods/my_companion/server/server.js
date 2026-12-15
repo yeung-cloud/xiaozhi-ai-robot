@@ -7,18 +7,18 @@ import { ServerTools } from './tools.js'
 
 export class AIServer {
   constructor({
-    devices,
-    registry,
-    providerFactory,
+    devices = undefined,
+    registry = undefined,
+    providerFactory = undefined,
     port = 8787,
     host = '127.0.0.1',
-    tls,
+    tls = undefined,
     maxSessions = 8,
     maxRetries = 2,
     retryDelayMs = 250,
-    maxSessionMs,
+    maxSessionMs = undefined,
     tools = new ServerTools(),
-    log = () => {},
+    log = (_record) => {},
   }) {
     if (
       (!tls && host !== '127.0.0.1') ||
@@ -88,6 +88,7 @@ export class AIServer {
       this.wss.handleUpgrade(request, socket, head, (ws) => {
         const session = new DeviceSession(ws, device, {
           ...this.options,
+          registry: this.registry,
           onClose: () => {
             clearTimeout(session.credentialTimer)
             clearTimeout(session.refreshTimer)

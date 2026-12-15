@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.DigestUtils;
 
 @Service
-class RateLimiter {
+public class RateLimiter {
     private static final DefaultRedisScript<Long> INCREMENT = new DefaultRedisScript<>("""
             local count = redis.call('incr', KEYS[1])
             if count == 1 then redis.call('expire', KEYS[1], ARGV[1]) end
@@ -22,7 +22,7 @@ class RateLimiter {
         this.redis = redis;
     }
 
-    void check(String operation, String subject, int limit, Duration period) {
+    public void check(String operation, String subject, int limit, Duration period) {
         String key = "limit:" + operation + ":" + DigestUtils.md5DigestAsHex(subject.getBytes(StandardCharsets.UTF_8));
         Long count = redis.execute(INCREMENT, List.of(key), Long.toString(period.toSeconds()));
         if (count == null || count > limit) {

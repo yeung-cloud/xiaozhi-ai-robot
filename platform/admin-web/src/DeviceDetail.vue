@@ -80,6 +80,16 @@ async function confirmRemoval(cid?: number) {
   }
 }
 
+async function forceUnbind() {
+  try {
+    await ElMessageBox.confirm('当前用户将失去设备访问权限，设备配置将恢复默认。', '强制解绑 ' + device.value?.deviceId,
+      { type: 'warning', confirmButtonText: '确认解绑', cancelButtonText: '取消' })
+    await mutate(async () => { await session.api(base + '/force-unbind', 'POST') })
+  } catch (e) {
+    report(e)
+  }
+}
+
 function prepare(cid?: number) {
   previous.value = cid
   days.value = 365
@@ -125,11 +135,13 @@ onMounted(() => load())
         <dt>序列号</dt><dd>{{ device.serialNo || '—' }}</dd>
         <dt>昵称</dt><dd>{{ device.nickname || '—' }}</dd>
         <dt>固件 / MOD</dt><dd>{{ device.firmwareVersion || '—' }} / {{ device.modVersion || '—' }}</dd>
+        <dt>连接状态</dt><dd>{{ device.online ? '在线' : '离线' }}</dd>
         <dt>最近连接</dt><dd>{{ date(device.lastSeenAt) }} · {{ device.lastIp || '—' }}</dd>
         <dt>注册时间</dt><dd>{{ date(device.createdAt) }}</dd>
       </dl>
       <div v-if="session.can('device:write')" class="row">
         <button class="link" @click="edit">编辑资料</button>
+        <button v-if="device.status === 'BOUND'" class="link danger" :disabled="busy" @click="forceUnbind">强制解绑</button>
         <button v-if="!list.total && device.status === 'UNBOUND'" class="link danger" @click="confirmRemoval()">删除设备</button>
       </div>
       <div class="row section">

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { Button as VanButton, Field as VanField } from 'vant'
+import { saveReturn, takeReturn } from './pairing-return'
 import 'vant/es/button/style'
 import 'vant/es/field/style'
 
 type Tokens = { accessToken: string; refreshToken: string }
-const emit = defineEmits<{ login: [tokens: Tokens] }>()
+const props = defineProps<{ pairingToken?: string }>()
+const emit = defineEmits<{ login: [tokens: Tokens, pairingToken?: string] }>()
 const email = ref('')
 const code = ref('')
 const error = ref('')
@@ -54,7 +56,16 @@ function login() {
 function authorize() {
   run(async () => {
     const query = new URLSearchParams({ scene, redirect: location.pathname + location.search })
-    location.assign((await request('wechat/authorize-url?' + query)).url)
+    const url = new URL((await request('wechat/authorize-url?' + query)).url)
+    // Keep the QR proof out of the server's OAuth redirect and Redis state.
+    if (props.pairingToken) {
+      try {
+        await saveReturn(props.pairingToken, url.searchParams.get('state') ?? '')
+      } catch {
+        // Private browsing may block storage. Return to the six-digit form.
+      }
+    }
+    location.assign(url.href)
   })
 }
 
@@ -67,7 +78,8 @@ onMounted(() => {
     run(async () => {
       const result = await request('wechat/callback?' + new URLSearchParams({ state, code }))
       history.replaceState(null, '', result.redirect)
-      emit('login', result.tokens)
+      const token = result.redirect === '/bind' ? await takeReturn(state) : undefined
+      emit('login', result.tokens, token)
     })
   }
   request('wechat/options').then(options => { wechat.value = options[scene] }).catch(() => {})
@@ -77,6 +89,7 @@ onMounted(() => {
 <template>
   <form @submit.prevent="login">
     <h1>登录我的小智</h1>
+    <p v-if="pairingToken">已收到设备配对链接，登录后请核对并确认绑定。</p>
     <VanField v-model.trim="email" type="email" autocomplete="email" placeholder="邮箱地址" maxlength="254" />
     <VanField v-model.trim="code" type="digit" autocomplete="one-time-code" placeholder="6 位验证码" maxlength="6">
       <template #button>

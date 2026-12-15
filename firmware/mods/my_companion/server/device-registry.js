@@ -33,10 +33,20 @@ export class PlatformDeviceRegistry {
       signal: AbortSignal.timeout(2000),
     })
     if (!response.ok) {
+      if (response.status === 409 && path === 'pairing-sessions' && (await response.json()).code === 'DEVICE_BOUND')
+        throw new Error('DEVICE_BOUND')
       await response.body?.cancel()
       throw new Error('PLATFORM_REQUEST_FAILED')
     }
     return response
+  }
+
+  async createPairing(deviceId) {
+    return (await this.request(deviceId, 'pairing-sessions', {})).json()
+  }
+
+  async bindingStatus(deviceId) {
+    return (await this.request(deviceId, 'binding')).json()
   }
 
   async #load(deviceId, previous) {

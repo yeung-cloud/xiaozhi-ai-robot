@@ -2,15 +2,30 @@ import { randomUUID } from 'node:crypto'
 import { audioFormat, decodeAudio, identifier, validateStart } from '../ai/realtime-protocol.js'
 import { arrayBuffer } from './audio.js'
 import { OutputStream } from './output-stream.js'
+import { PairingChannel } from './pairing-channel.js'
 
 export class DeviceSession {
+  credentialTimer
+  refreshTimer
+  ip
+
   constructor(
     socket,
     identity,
-    { providerFactory, tools, log, onClose, maxRetries = 2, retryDelayMs = 250, maxSessionMs = 1800000 },
+    {
+      registry = undefined,
+      providerFactory,
+      tools,
+      log,
+      onClose,
+      maxRetries = 2,
+      retryDelayMs = 250,
+      maxSessionMs = 1800000,
+    },
   ) {
     this.socket = socket
     this.identity = identity
+    this.registry = registry
     this.providerFactory = providerFactory
     this.tools = tools
     this.log = (record) => {
@@ -63,7 +78,7 @@ export class DeviceSession {
     socket.on('message', (bytes, binary) => {
       if (this.closed) return
       try {
-        binary ? this.audio(arrayBuffer(bytes)) : this.control(JSON.parse(bytes.toString('utf8')))
+        binary ? this.audio(arrayBuffer(bytes)) : this.control(JSON.parse(bytes.toString('utf8')), bytes.byteLength)
       } catch {
         this.fail('INVALID_MESSAGE')
       }
@@ -83,7 +98,7 @@ export class DeviceSession {
     this.send({ type, sessionId: this.sessionId, ...(turnId ? { turnId } : {}), ...fields })
   }
 
-  control(event) {
+  control(event, bytes) {
     const now = performance.now()
     if (!this.controlRate || now - this.controlRate.start > 1000) this.controlRate = { start: now, count: 0 }
     if (++this.controlRate.count > 100) {
@@ -110,6 +125,15 @@ export class DeviceSession {
         this.modVersion = event.modVersion
       this.started = true
       this.requestId = event.requestId
+      const capable = Array.isArray(event.features) && event.features.includes('pairing.v1')
+      const limit = event.maxControlBytes
+      if (capable && this.registry?.createPairing && (limit === undefined || (Number.isInteger(limit) && limit >= 512)))
+        this.pairing = new PairingChannel(this, this.registry, limit)
+      if (capable && event.mode === 'pairing') {
+        this.pairingOnly = true
+        this.markReady()
+        return
+      }
       // persona/user hints from the device cannot change authenticated identity.
       void this.connectProvider().catch(() => this.fail('PROVIDER_UNAVAILABLE'))
       return
@@ -120,6 +144,11 @@ export class DeviceSession {
       this.event('session.pong', null, { sequence: event.sequence })
       return
     }
+    if (event.type === 'device.pairing.request') {
+      void this.pairing?.request(event, bytes)
+      return
+    }
+    if (this.pairingOnly) throw new Error('INVALID_MESSAGE')
     if (!Number.isInteger(event.turnId) || event.turnId < 1 || event.turnId > 0xffffffff)
       throw new Error('INVALID_TURN')
     if (event.type === 'input.begin') {
@@ -158,7 +187,7 @@ export class DeviceSession {
   }
 
   audio(frame) {
-    if (!this.ready) throw new Error('NOT_READY')
+    if (!this.ready || this.pairingOnly) throw new Error('NOT_READY')
     const packet = decodeAudio(frame, 1, 1280)
     if (!this.input || packet.turnId !== this.input.id || packet.sequence !== this.input.sequence + 1)
       throw new Error('INVALID_SEQUENCE')
@@ -172,6 +201,17 @@ export class DeviceSession {
     this.metrics.first_input_time ??= now
     this.metrics.input_audio_bytes += packet.pcm.byteLength
     this.provider.sendAudioChunk(Buffer.from(packet.pcm))
+  }
+
+  markReady() {
+    this.ready = true
+    clearTimeout(this.handshakeTimer)
+    this.event('session.ready', null, {
+      requestId: this.requestId,
+      audio: audioFormat,
+      ...(this.pairing ? { features: ['pairing.v1'] } : {}),
+    })
+    void this.pairing?.poll()
   }
 
   async connectProvider() {
@@ -192,10 +232,8 @@ export class DeviceSession {
           provider.close()
           return
         }
-        this.ready = true
-        clearTimeout(this.handshakeTimer)
+        this.markReady()
         this.metrics.reconnect_latency = attempt ? performance.now() - started : null
-        this.event('session.ready', null, { requestId: this.requestId, audio: audioFormat })
         this.log({
           type: 'session_ready',
           model: provider.config.model,
@@ -417,6 +455,7 @@ export class DeviceSession {
   close(immediate = true) {
     if (this.closed) return
     this.closed = true
+    this.pairing?.close()
     clearTimeout(this.handshakeTimer)
     clearTimeout(this.lifeTimer)
     clearTimeout(this.retryTimer)

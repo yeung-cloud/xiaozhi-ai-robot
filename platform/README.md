@@ -115,3 +115,10 @@ M3 的凭证操作只更新平台。现有 env 网关不会自动读取平台记
 回滚时先执行 `docker compose down`，备份并保留数据卷和本地配置，再回退平台提交。
 不要用删除卷代替迁移回滚。真机屏幕、Flash、内存、Wi-Fi、WSS 和音频均为
 NOT_TESTED，后续人工验证步骤见 [实施计划](../docs/platform/PLAN.md)。
+
+## 可选的平台鉴权和扫码绑定
+
+M4/M5 的 platform 网关模式、独立令牌、租约和故障策略见
+[网关说明](../docs/platform/ARCHITECTURE.md)。启用配对还需 APP_DOMAIN 和独立的
+PAIRING_SECRET，详见 [配对部署与验证](../docs/platform/PAIRING.md) 及
+[实时协议扩展](../docs/platform/DEVICE_PROTOCOL_EXT.md)。未切换的网关继续使用 env。

@@ -12,9 +12,13 @@ public class Audit {
     }
 
     public void admin(Long actor, String action, String type, Long target, String ip) {
+        record("ADMIN", actor, action, type, target, ip);
+    }
+
+    public void record(String realm, Long actor, String action, String type, Long target, String ip) {
         db.update("""
                 INSERT INTO audit_log(actor_type,actor_id,action,target_type,target_id,ip)
-                VALUES ('ADMIN',?,?,?,?,?)
-                """, actor, action, type, target, ip);
+                VALUES (?,?,?,?,?,?)
+                """, realm, actor, action, type, target, ip);
     }
 }
