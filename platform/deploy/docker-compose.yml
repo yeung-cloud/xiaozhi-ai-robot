@@ -31,17 +31,6 @@ services:
       <<: *health
       test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
 
-  minio:
-    build: ./minio
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
-    volumes:
-      - minio-data:/data
-    healthcheck:
-      <<: *health
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/minio/health/ready"]
-
   admin-api:
     build: ../admin-api
     depends_on:
@@ -49,14 +38,22 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
-        condition: service_healthy
     environment:
       DB_URL: jdbc:mysql://mysql:3306/xiaozhi?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
       MYSQL_USER: ${MYSQL_USER:?set MYSQL_USER}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+      STORAGE_TYPE: ${STORAGE_TYPE:-local}
+      STORAGE_LOCAL_DIR: ${STORAGE_LOCAL_DIR:-/app/objects}
+      STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
+      STORAGE_S3_REGION: ${STORAGE_S3_REGION:-}
+      STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
+      STORAGE_S3_ACCESS_KEY: ${STORAGE_S3_ACCESS_KEY:-}
+      STORAGE_S3_SECRET_KEY: ${STORAGE_S3_SECRET_KEY:-}
+      STORAGE_S3_PATH_STYLE: ${STORAGE_S3_PATH_STYLE:-false}
+    volumes:
+      - object-data:/app/objects
     ports:
       - "127.0.0.1:${ADMIN_API_PORT:-8080}:8080"
     healthcheck:
@@ -66,4 +63,4 @@ services:
 volumes:
   mysql-data:
   redis-data:
-  minio-data:
+  object-data:

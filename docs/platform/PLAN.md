@@ -60,7 +60,7 @@
   首个迁移建需求第 6 节全部表，邮箱码用 email_code 保存摘要和消费状态，Redis 用于限流。
   外部设备 ID 区分大小写，关联表用设备内部数字主键。单一 owner 由 device 行表示，
   配置按设备和版本唯一。身份按 provider 和 subject 唯一，同 union_id 跨渠道归并时
-  需事务防并发。JSON 可先入库，MinIO 私网运行。禁止写入明文凭证或预置账号。
+  需事务防并发。JSON 可先入库。M1 后按部署要求改用本地卷，S3 兼容存储可选。禁止写入明文凭证或预置账号。
 - M2 分离管理端和用户端 JWT，短期访问、刷新可撤销。M4 默认 env，显式 platform
   才走内网 GET /internal/devices/{deviceId}/credentials，以独立服务令牌取短 TTL 的
   hash 缓存，避免上传明文。过期刷新失败拒绝鉴权，限制撤销窗口并复核活动连接。

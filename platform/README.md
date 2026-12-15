@@ -1,6 +1,6 @@
 # 小智平台本地启动
 
-M1 提供 API、两个独立的前端空页面和四服务 Compose 环境。现有 Node 网关继续使用
+M1 提供 API、两个独立的前端空页面和三服务 Compose 环境。现有 Node 网关继续使用
 `DEVICE_CREDENTIALS_JSON`，无需指向平台。没有预置账号，登录和业务接口留给后续里程碑。
 本阶段只在本机使用，不对公网开放。
 
@@ -8,7 +8,7 @@ M1 提供 API、两个独立的前端空页面和四服务 Compose 环境。现�
 
 使用 Docker Compose v2。在 `platform/deploy/` 首次运行时创建本机配置。已有
 `.env` 和数据卷时保留原配置，修改环境变量不会自动重置已有数据库用户的密码。
-下例使用 OpenSSL 为每个空值分别生成随机值，不覆盖现有文件。
+下例使用 OpenSSL 为必填密码分别生成随机值，不覆盖现有文件。
 
 ```sh
 (
@@ -16,7 +16,7 @@ M1 提供 API、两个独立的前端空页面和四服务 Compose 环境。现�
   set -Ce
   while IFS= read -r line; do
     case "$line" in
-      *=) printf '%s%s\n' "$line" "$(openssl rand -hex 16)" ;;
+      MYSQL_ROOT_PASSWORD=|MYSQL_PASSWORD=|REDIS_PASSWORD=) printf '%s%s\n' "$line" "$(openssl rand -hex 16)" ;;
       *) printf '%s\n' "$line" ;;
     esac
   done < .env.example > .env
@@ -24,9 +24,7 @@ M1 提供 API、两个独立的前端空页面和四服务 Compose 环境。现�
 ```
 
 可按需调整 `ADMIN_API_PORT`，下例使用默认值。校验使用 `config -q`，避免打印密钥。
-首次构建会下载 Maven 和 Go 依赖。由于本次未能拉取上游 MinIO 镜像，
-`minio/Dockerfile` 固定 Go 模块版本构建社区版。下载站已提示项目归档，
-上线前需复核维护与安全更新来源。MinIO 仅在内网启动，本阶段尚未接入对象读写。
+首次构建会下载 Maven 依赖，不需要 Go、MinIO 镜像或云账号。
 
 ```sh
 docker compose config -q
@@ -37,15 +35,14 @@ curl -fsS http://127.0.0.1:8080/v3/api-docs
 docker compose down
 ```
 
-预期四个容器均为 healthy。MySQL 执行查询，Redis 验证 PING，MinIO 检查
-`/minio/health/ready`。API 只发布到宿主机回环地址。Flyway 首次启动创建 19 张业务表
+预期三个容器均为 healthy。MySQL 执行查询，Redis 验证 PING。API 只发布到宿主机回环地址。Flyway 首次启动创建 19 张业务表
 和迁移历史表，后续启动校验版本。Actuator 健康检查包括数据库和 Redis，正常返回
 `{"status":"UP"}`。浏览器可访问 [Swagger UI](http://127.0.0.1:8080/swagger-ui.html)。
 访问不存在的路径应得到 HTTP 404 和 `{"code":"NOT_FOUND","message":"资源不存在"}`。
 
 ### 本机 Docker 网桥受限时
 
-如果三个依赖都健康，API 却连接 MySQL 超时，且 Docker 网桥禁止容器间转发，
+如果两个依赖都健康，API 却连接 MySQL 超时，且 Docker 网桥禁止容器间转发，
 可在上述命令前执行以下命令，保持同一终端直到 `down` 后再 `unset COMPOSE_FILE`。
 
 ```sh
@@ -55,6 +52,20 @@ export COMPOSE_FILE=docker-compose.yml:compose.local.yml
 这个可选配置在 Compose 2.26.1 实测。API 和 Redis 共享 MySQL 容器的网络命名空间，
 通过回环地址互通，API 端口映射会显示在 MySQL 名下。仍然只发布 API 端口。
 该配置仅用于本机排查和开发。切换模式前请先用原模式执行 `docker compose down`。
+
+## 对象存储
+
+- 默认 `STORAGE_TYPE=local`。Compose 将独立的 `object-data` 卷挂载到
+  `/app/objects`，`STORAGE_LOCAL_DIR` 应设为该目录或其子目录。直接运行 jar 时默认用
+  工作目录下的 `objects`。目录专供 API 读写，挂载宿主目录时授权 UID 10001，
+  不允许其它进程修改目录树。备份时连同数据库一起备份。
+- 切到 `STORAGE_TYPE=s3` 时先创建私有桶，填入 `STORAGE_S3_ENDPOINT`（含 HTTPS
+  协议的服务端点，不含桶名）、`STORAGE_S3_REGION`、`STORAGE_S3_BUCKET`、
+  `STORAGE_S3_ACCESS_KEY`、`STORAGE_S3_SECRET_KEY`。仅授予所需对象读写删除权限。
+  腾讯云 COS 使用所属地域、含 APPID 的桶全名和 `STORAGE_S3_PATH_STYLE=false`。
+  外部自建 MinIO 可改为 `true`。无需在此 Compose 中构建或运行 MinIO。
+- 切换前停写并按原键迁移对象，配置不会搬运数据。保留旧卷，回滚时恢复对应数据和配置，
+  再回退提交。真实 COS 和外部 MinIO 为 NOT_TESTED，接入时用测试桶验证写入、读取和删除。
 
 ## 开发验证
 

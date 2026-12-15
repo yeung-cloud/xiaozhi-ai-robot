@@ -25,3 +25,9 @@ management:
       show-details: never
 springdoc:
   show-actuator: true
+storage:
+  local-dir: ${STORAGE_LOCAL_DIR:objects}
+  s3:
+    access-key: ${STORAGE_S3_ACCESS_KEY:}
+    secret-key: ${STORAGE_S3_SECRET_KEY:}
+    path-style: ${STORAGE_S3_PATH_STYLE:false}
