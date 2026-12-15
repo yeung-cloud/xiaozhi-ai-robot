@@ -17,3 +17,28 @@
 |GET /api/app/me|用户 id、email、nickname、avatarUrl|
 |POST /api/{admin或app}/auth/refresh|仅提交 refreshToken，成功后替换两枚令牌|
 |POST /api/{admin或app}/auth/logout|使用当前 access，撤销整个会话，成功无正文|
+
+## M3 设备管理
+
+以下路径相对 `/api/admin/devices`。路径中的 id 是设备数字主键，cid 是凭证数字主键。
+外部 deviceId 区分大小写，允许 1–64 个英数、下划线或连字符。列表返回
+`{items,total,page,size}`，page 从 1 开始，size 默认 20，最大 100。
+
+|方法及相对路径|权限|请求及响应|
+|---|---|---|
+|GET 根路径|device:read|可按 q 搜索 ID、序列号或型号，status 可选 UNBOUND、BOUND、DISABLED，返回分页设备|
+|POST 根路径|device:write|提交 deviceId、model（1–64 字符）和可选 serialNo（最多 128 字符），返回设备|
+|POST /import|device:write|devices 数组，每项同注册。每批 1–100 台，成功返回设备数组，重复 ID 返回 409 并整批回滚|
+|GET /{id}|device:read|返回设备详情及 activeCredentials 数量|
+|PUT /{id}|device:write|更新 model 和 serialNo，不能修改设备 ID、绑定或在线状态|
+|DELETE /{id}|device:write|仅允许删除未绑定且没有关联记录的设备|
+|GET /{id}/credentials|device:read|按创建顺序倒序返回凭证元数据，支持 page 和 size|
+|POST /{id}/credentials|credential:write|签发，validDays 可选，1–3650，默认 365|
+|POST /{id}/credentials/{cid}/rotate|credential:write|轮换，支持 validDays，graceSeconds 可选 0–3600，默认 0|
+|DELETE /{id}/credentials/{cid}|credential:write|吊销，重复操作幂等，不属于此设备时返回 404|
+
+签发及轮换成功返回 `{credential,token}`，token 仅在该响应出现。元数据含 id、notBefore、
+expiresAt、revokedAt、rotatedAt、createdBy、createdAt、status，时间用 UTC ISO 8601。
+状态有 ACTIVE、PENDING、RETIRING、REVOKED、EXPIRED。禁用设备不能签发或轮换。
+交接期不会延长原有效期，期间旧凭证只能吊销，不能再次轮换。凭证达到上限报
+`CREDENTIAL_LIMIT`，可改用立即轮换。操作失败时旧凭证状态保持不变。
