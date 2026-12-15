@@ -6,6 +6,10 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.authorization.AuthorizationDecision;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,7 +32,36 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @EnableScheduling
 @EnableMethodSecurity
 @SecurityScheme(name = "bearer", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
+@SecurityScheme(name = "gateway", type = SecuritySchemeType.HTTP, scheme = "bearer")
 class SecurityConfiguration {
+    @Bean
+    @Order(1)
+    SecurityFilterChain internal(HttpSecurity http, ObjectMapper json,
+            @Value("${PLATFORM_INTERNAL_TOKEN:}") String token) throws Exception {
+        if (!token.isEmpty() && !token.matches("[A-Za-z0-9_-]{32,256}"))
+            throw new IllegalArgumentException("Invalid PLATFORM_INTERNAL_TOKEN");
+        byte[] expected = digest("Bearer " + token);
+        return http.securityMatcher("/internal/**")
+                .csrf(c -> c.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(a -> a.anyRequest().access((authentication, context) -> {
+                    String header = context.getRequest().getHeader("Authorization");
+                    return new AuthorizationDecision(!token.isEmpty() && header != null
+                            && MessageDigest.isEqual(expected, digest(header)));
+                }))
+                .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) ->
+                        error(res, json, 401, "UNAUTHORIZED", "服务令牌无效")))
+                .build();
+    }
+
+    private static byte[] digest(String value) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @Bean
     BCryptPasswordEncoder passwords() {
         return new BCryptPasswordEncoder(12);

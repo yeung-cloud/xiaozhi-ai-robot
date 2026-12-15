@@ -20,6 +20,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 public abstract class IntegrationTest {
     protected static final String PASSWORD = UUID.randomUUID().toString();
+    protected static final String INTERNAL = UUID.randomUUID().toString();
     private static final String SECRET = UUID.randomUUID().toString();
 
     @Container
@@ -32,6 +33,7 @@ public abstract class IntegrationTest {
     static void configure(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> mysql.getJdbcUrl() + (mysql.getJdbcUrl().contains("?") ? "&" : "?") + "connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true");
         registry.add("JWT_SECRET", () -> SECRET);
+        registry.add("PLATFORM_INTERNAL_TOKEN", () -> INTERNAL);
         registry.add("ADMIN_BOOTSTRAP_USERNAME", () -> "operator");
         registry.add("ADMIN_BOOTSTRAP_PASSWORD", () -> PASSWORD);
         registry.add("spring.datasource.username", mysql::getUsername);

@@ -97,11 +97,14 @@ export class DeviceAuth {
       : null
   }
   isCurrent(identity) {
+    return !!this.currentKey(identity)
+  }
+  currentKey(identity) {
     const record = this.records.get(identity.deviceId)
     const now = this.now()
-    return !!record?.keys.some(
+    return record?.keys.find(
       (key) =>
-        key.hash.toString('hex') === identity.credentialId &&
+        timingSafeEqual(key.hash, Buffer.from(identity.credentialId, 'hex')) &&
         now >= key.notBefore &&
         (key.expiresAt === null || now < key.expiresAt),
     )

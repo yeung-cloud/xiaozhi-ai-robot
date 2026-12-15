@@ -9,7 +9,7 @@ import org.apache.ibatis.annotations.Select;
 interface DeviceMapper {
     record Device(long id, String deviceId, String serialNo, String model, String status, String nickname,
                   String modVersion, String firmwareVersion, Instant lastSeenAt, String lastIp,
-                  Instant createdAt, long activeCredentials) {}
+                  Instant createdAt, long activeCredentials, boolean online) {}
     record Credential(long id, Instant notBefore, Instant expiresAt, Instant revokedAt, Instant rotatedAt,
                       long createdBy, Instant createdAt, String status) {}
 
@@ -17,7 +17,8 @@ interface DeviceMapper {
             SELECT d.id,d.device_id,d.serial_no,d.model,d.status,d.nickname,d.mod_version,d.firmware_version,
                    d.last_seen_at,d.last_ip,d.created_at,
                    (SELECT COUNT(*) FROM device_credential c WHERE c.device_id=d.id AND c.revoked_at IS NULL
-                       AND c.not_before<=NOW(3) AND c.expires_at>NOW(3)) AS active_credentials
+                       AND c.not_before<=NOW(3) AND c.expires_at>NOW(3)) AS active_credentials,
+                   COALESCE(d.online_until>NOW(3), FALSE) AS online
             FROM device d
             """;
     String FILTER = """

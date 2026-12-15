@@ -106,6 +106,8 @@ export class DeviceSession {
         this.fail('DEVICE_UNAUTHORIZED')
         return
       }
+      if (typeof event.modVersion === 'string' && /^[A-Za-z0-9.+_-]{1,64}$/.test(event.modVersion))
+        this.modVersion = event.modVersion
       this.started = true
       this.requestId = event.requestId
       // persona/user hints from the device cannot change authenticated identity.
