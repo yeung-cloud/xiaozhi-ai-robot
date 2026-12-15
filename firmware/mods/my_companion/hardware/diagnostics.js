@@ -387,7 +387,7 @@ export function diagnosticSnapshot({
       configured: credential?.configured === true,
       blocked: credential?.blocked === true,
       revision: count(credential?.revision),
-      storage: 'VOLATILE_RAM',
+      storage: credential?.storage === 'PREFERENCE' ? 'PREFERENCE' : 'VOLATILE_RAM',
       encryptedPersistence: 'UNVERIFIED',
     },
     time: {

@@ -59,6 +59,7 @@ export class DeviceVoice {
         input,
         output: audio.output,
         logger: this.logger,
+        onPairing: this.callbacks.onPairing,
         onPhase: this.callbacks.onPhase,
         onStatus: this.callbacks.onStatus,
         onEmotion: this.callbacks.onEmotion,

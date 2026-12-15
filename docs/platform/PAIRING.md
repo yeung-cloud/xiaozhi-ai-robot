@@ -76,3 +76,42 @@ Web Crypto 或存储不可用时可手输六位码，保留前导零。登录后
 - 回滚先暂停签发与写入、备份数据库，停用 H5 绑定入口和网关扩展，回退到 M4。
   保留绑定和审计数据，迁移版本必须与运行代码匹配。回滚前作废尚未消费的配对会话，
   不得通过还原旧快照复活已吊销设备凭证。
+
+## M6 设备接入与风险
+
+- 使用受控本地 adapter 在 onContextCreated 后调用 MOD 导出的
+  `configureDevice({url,credentials:{deviceId,token,notBefore,expiresAt}},{confirmed:true})`。
+  地址用完整 wss 路径，不带查询串，时间用 Unix 毫秒。只保存这些字段，成功写入
+  Preference 的 companion/device 后读回核对。重启校验同一记录，缺失或损坏显示
+  No credentials，引导本地配置。不要经 BLE 偏好服务传入，原服务会 trace 输入。
+- 按 **Flash 明文** 处理，其他本地代码或物理接触者可能读出。JS 字符串和 Flash 删除
+  均不保证安全擦除。设备丢失、转让、写入或删除异常时在平台吊销旧凭证。
+  不持久化配对码、二维码、绑定判断或时间证明。抽屉 Factory reset 后再按 Erase
+  才停止连接并删除本 MOD 凭证，保留宿主 Wi-Fi，不调用解绑 API。已发配对码仍受平台
+  时限约束。必须由 owner 或管理员在平台解除绑定，重配同一设备也不能抢占。
+- 每次开机由可信本地代码调用 `configureDeviceRuntime({verifyEvidence,proof,nonce})`，
+  身份验证器须验证来源、签名及新鲜度。proof 包含 unixMs 和 validForMs（最多一小时），
+  按期补充新证明。nonce 函数每次提供独立安全随机串。二者均不可由网络消息注册。
+  本仓库没有板级证明签发器或已验证的安全随机源，实际可用性 UNKNOWN。缺证据拒绝
+  WSS，普通 SNTP 不解除门控，禁止用恒真函数代替。语音双工和独占音频门控保持。
+- 320×240 视图使用 runtime-context.ts 的 ui.application 和宿主 ui-controls、ui-theme，
+  英文标签沿用已有字体。参考 [Piu QRCode](https://github.com/Moddable-OpenSource/moddable/blob/public/modules/piu/MC/qrcode/piuQRCode.c)
+  和 [M 级编码器](https://github.com/Moddable-OpenSource/moddable/blob/public/modules/data/qrcode/qrcode.c)，
+  ASCII 链接按字节容量选择最小 maxVersion。倒计时仅改文字，离页卸载二维码。
+  Preference 调用示例见 host/modules/preferences/__tests__/wasm-preference-xs。
+
+### M6 验证与回滚
+
+在 firmware 执行 `npm test`，404 单测、156 模拟器、71 网关通过。
+`npm exec -- tsc --noEmit --project tsconfig.json` 未通过，有 1575 条诊断，
+包括既有类型问题及 MOD 清单别名、Node 测试类型解析问题。
+以下全部 **NOT_TESTED**，需人工完成。
+
+1. 安装 SDK、ESP-IDF，重跑 `npm run build` 和
+   `npm run mod:build -- mods/my_companion/manifest.json`，本机分别缺 MODDABLE 和 mcrun。
+   刷入 CoreS3，空记录启动、配置、断电重启，检查无明文日志及时间和 nonce 缺失时拒绝连接。
+2. 接入真实可信时间、nonce 和受信证书网关，验证自动弹页、抽屉 Pair device 重开、
+   首零短码、扫码可读、倒计时清码、Refresh 换码及旧码失效。绑定后应短暂显示 Paired
+   并自动返回，断 Wi-Fi 后恢复，再分别执行用户解绑、管理员强制解绑，核对自动重现新码。
+3. 取消及确认本地重置各一次，重启检查记录与平台 owner。反复开关、超时、重连，
+   观察屏幕触摸、堆、PSRAM、Flash 和音频占用。回滚先删除本地记录并吊销凭证，再换回 M5 MOD。

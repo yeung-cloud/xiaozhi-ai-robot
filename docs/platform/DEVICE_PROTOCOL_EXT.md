@@ -59,3 +59,12 @@ ready 确认后发送，sessionId 使用服务端本连接实际值，requestId 
 缺 MODDABLE，`npm run mod:build -- mods/my_companion/manifest.json` 缺 mcrun。
 `npm exec -- tsc --noEmit --project tsconfig.json` 仍有 1554 条诊断，包括网关 Node
 类型与宿主既有类型问题。本次未改固件工具链和类型配置。
+
+## M6 客户端
+
+独立 openDeviceChannel 的 pairing 模式在 WSS 打开后发送上述 start，确认后自动请求。
+握手和请求分别设超时，空闲连接用 ping/pong，断网清码，恢复重新协商。只接受本连接的
+ready、pong、error 及已确认的配对结果，未知类型、超限、错误关联立即关闭。原 setup
+模式仍只接收对应的 device.config。进入 Setup CHECK 或显式语音前暂停配对通道，结束后重建。
+语音仅在注册回调时声明能力，只接收无请求的状态通知，保留原连续三次非法消息断开策略。
+设备接入、安全限制和手工验收见 [M6 说明](PAIRING.md#m6-设备接入与风险)。

@@ -33,6 +33,9 @@
     "my-companion/trusted-time": "./app/trusted-time",
     "my-companion/device-bootstrap": "./app/device-bootstrap",
     "my-companion/time-runtime": "./hardware/time-runtime",
+    "my-companion/device-store": "./app/device-store",
+    "my-companion/pairing": "./app/pairing",
+    "my-companion/pairing-view": "./hardware/pairing-view",
     "my-companion/device-channel": "./ai/device-channel"
   }
 }
