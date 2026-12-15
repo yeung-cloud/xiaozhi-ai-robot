@@ -1,7 +1,7 @@
 import { controlBytes, parseEvent, validateStart } from 'my-companion/realtime-protocol'
 
 // One authenticated, audio-free setup connection. Caller owns bounded timeout/cancel.
-export function openDeviceChannel({ runtime, url, limits, pairing }) {
+export function openDeviceChannel({ runtime, url, limits, pairing = undefined }) {
   let transport,
     stopped = false,
     opened = false,
@@ -21,6 +21,9 @@ export function openDeviceChannel({ runtime, url, limits, pairing }) {
     closedResolve = resolve
   })
   const features = ['pairing.v1']
+  if (pairing?.onConfig) features.push('config.push.v1')
+  let negotiated = []
+  let version = -1
   const send = (event) => {
     const text = JSON.stringify(event)
     if (controlBytes(text) >= limits.maxControlBytes) throw new Error()
@@ -76,11 +79,12 @@ export function openDeviceChannel({ runtime, url, limits, pairing }) {
   }
   function receive(text) {
     if (!opened || controlBytes(text) >= limits.maxControlBytes) throw new Error()
-    const event = parseEvent(text, limits.maxControlBytes, sessionId ? features : [])
+    const event = parseEvent(text, limits.maxControlBytes, negotiated)
     if (event.type === 'error') return finish(event.code === 'DEVICE_UNAUTHORIZED' ? event.code : 'SESSION_ENDED')
     if (!sessionId) {
       if (event.type !== 'session.ready' || event.requestId !== request) throw new Error()
       if (!Array.isArray(event.features) || !event.features.includes('pairing.v1')) return finish('UNSUPPORTED')
+      negotiated = features.filter((feature) => event.features.includes(feature))
       sessionId = event.sessionId
       runtime.timer.clear(deadline)
       deadline = undefined
@@ -90,6 +94,13 @@ export function openDeviceChannel({ runtime, url, limits, pairing }) {
       return
     }
     if (event.sessionId !== sessionId) throw new Error()
+    if (event.type === 'device.config.push') {
+      if (event.version > version) {
+        pairing.onConfig(event.config)
+        version = event.version
+      }
+      return
+    }
     if (event.type === 'session.pong' && pendingPing === event.sequence) {
       pendingPing = undefined
       return

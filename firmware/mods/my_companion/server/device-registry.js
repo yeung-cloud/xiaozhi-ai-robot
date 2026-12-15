@@ -41,6 +41,10 @@ export class PlatformDeviceRegistry {
     return response
   }
 
+  async deviceConfig(deviceId) {
+    return (await this.request(deviceId, 'config')).json()
+  }
+
   async createPairing(deviceId) {
     return (await this.request(deviceId, 'pairing-sessions', {})).json()
   }

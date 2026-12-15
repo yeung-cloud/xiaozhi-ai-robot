@@ -3,6 +3,8 @@ package com.xiaozhi.platform.internal;
 import com.xiaozhi.platform.ApiException;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.util.HexFormat;
@@ -17,7 +19,7 @@ class InternalDeviceController {
     record GatewayCredential(String tokenHash, long notBefore, long expiresAt) {}
     record GatewayRecord(String deviceId, boolean requireNonce, List<GatewayCredential> credentials) {}
     record Presence(@NotNull Boolean online, @Pattern(regexp="[A-Za-z0-9.+_-]{1,64}") String modVersion,
-                    @Pattern(regexp="[a-fA-F0-9:.]{2,45}") String ip) {}
+                    @Pattern(regexp="[a-fA-F0-9:.]{2,45}") String ip, @Min(512) @Max(2048) Integer maxControlBytes) {}
 
     private final JdbcTemplate db;
 
@@ -43,10 +45,10 @@ class InternalDeviceController {
                   @Valid @RequestBody Presence data) {
         if (db.update("""
                 UPDATE device SET last_seen_at=NOW(3), last_ip=COALESCE(?,last_ip),
-                    mod_version=COALESCE(?,mod_version),
+                    mod_version=COALESCE(?,mod_version), max_control_bytes=COALESCE(?,max_control_bytes),
                     online_until=IF(?,DATE_ADD(NOW(3),INTERVAL 45 SECOND),NULL)
                 WHERE device_id=?
-                """, data.ip(), data.modVersion(), data.online(), deviceId) == 0) throw missing();
+                """, data.ip(), data.modVersion(), data.maxControlBytes(), data.online(), deviceId) == 0) throw missing();
     }
 
     private ApiException missing() {

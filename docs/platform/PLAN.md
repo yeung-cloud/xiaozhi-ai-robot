@@ -139,3 +139,20 @@ V5 插入 sys_param 的 pairing.ttlSeconds。签发时以该参数行串行分�
 与解绑、签发共用设备锁。短码未命中时没有目标会话可计数，所有请求仍按账号和 IP 限流。
 配对状态走独立轮询，配置推送留在 M7。H5 沿用现有登录，增加绑定、已绑定设备列表与解绑入口。
 验证包括 MySQL 并发、Redis 限流、协议门控、登录回跳和双端构建。
+
+## M6、M7 实施补充与核对差异
+
+- M6 保留旧配置探测，新增无音频配对模式，互斥复用同一设备身份。宿主已有
+  ui.application、ActionButton 和 QRCode，设备身份及 WSS 端点写入一条 Preference。
+  本地 adapter 必须在开机后重新提供可信时间证据和 nonce 来源，详见 [配对说明](PAIRING.md)。
+- M7 的 Flyway V6 在 device 增加 config_version、max_control_bytes。解绑删除历史配置，
+  保留递增版本，避免同一设备再次绑定时旧版本重新有效。记录最后一次协商的上限，
+  未上报用 2048。沿用 device_config 唯一约束，保存全量快照。当前角色属于这台设备，
+  暂不共享模板。昵称随配置事务同步到 device，音色选择源为 DEVICE_VOICES。
+- 两种能力都具备时共用一次配置轮询读取绑定状态，避免先后读取两个接口导致状态不一致。
+  仅配对能力沿用原轮询。平台模式在每个语音会话创建 Provider 前拉取一次配置。
+  推送走独立的 device.config.push，旧 device.config.get 和音频帧不变。
+- 核对差异补充：公开 audio 能力的 setVolume 仅属于 webRadio。实时语音实际使用
+  hardware/audio-output.js 的 AudioOut.Volume，调整在下一片 PCM 生效。
+  宿主 face-state.ts、runtime-ui.ts 支持 setColor、setEmotion，未找到直接加载
+  tech.stackchan.face 的公开运行时接口，M7 仅声明预设与颜色支持，不声明 face.json.v1。

@@ -5,7 +5,7 @@ import 'vant/es/button/style'
 import { api, message } from './session'
 
 type Device = { deviceId: string; nickname?: string; model: string; online: boolean }
-const emit = defineEmits(['bind'])
+const emit = defineEmits<{ bind: [], configure: [id: string] }>()
 const list = ref<{ items: Device[]; total: number; page: number; size: number }>()
 const busy = ref(false)
 const error = ref('')
@@ -35,7 +35,10 @@ onMounted(() => load())
     <article v-for="item in list.items" :key="item.deviceId" class="panel">
       <div class="row"><strong>{{ item.nickname || item.model }}</strong>{{ item.online ? '在线' : '离线' }}</div>
       <p>{{ item.deviceId }}</p>
-      <button :disabled="busy" @click="load(1, item)">解除绑定</button>
+      <div class="row">
+        <button :disabled="busy" @click="emit('configure', item.deviceId)">配置设备</button>
+        <button :disabled="busy" @click="load(1, item)">解除绑定</button>
+      </div>
     </article>
     <div class="row">
       <button v-if="list.page > 1" :disabled="busy" @click="load(list.page - 1)">上一页</button>

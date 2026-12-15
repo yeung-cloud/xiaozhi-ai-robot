@@ -55,22 +55,20 @@ export class PairingChannel {
     }
   }
 
+  observe(status) {
+    if (!['BOUND', 'UNBOUND', 'DISABLED'].includes(status) || this.status === status) return
+    if (this.status || status !== 'UNBOUND') this.result(this.requestId, status)
+    this.status = status
+    this.requestId = undefined
+  }
+
   async poll() {
     if (this.session.closed) return
     const generation = this.generation
     try {
       if (!this.busy) {
         const { status } = await this.registry.bindingStatus(this.deviceId)
-        if (
-          !this.busy &&
-          this.generation === generation &&
-          ['BOUND', 'UNBOUND', 'DISABLED'].includes(status) &&
-          this.status !== status
-        ) {
-          if (this.status || status !== 'UNBOUND') this.result(this.requestId, status)
-          this.status = status
-          this.requestId = undefined
-        }
+        if (!this.busy && this.generation === generation) this.observe(status)
       }
     } catch {
       // A transient read failure cannot establish that ownership changed.

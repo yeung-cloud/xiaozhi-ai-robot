@@ -107,7 +107,12 @@ export class AIServer {
 
   report(session, online) {
     this.registry
-      .presence?.(session.identity.deviceId, { online, ip: session.ip, modVersion: session.modVersion })
+      .presence?.(session.identity.deviceId, {
+        online,
+        ip: session.ip,
+        modVersion: session.modVersion,
+        maxControlBytes: session.configLimit,
+      })
       .then((ok) => {
         if (!ok) this.options.log({ type: 'presence_failed' })
       })

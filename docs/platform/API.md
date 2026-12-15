@@ -42,3 +42,40 @@ expiresAt、revokedAt、rotatedAt、createdBy、createdAt、status，时间用 U
 状态有 ACTIVE、PENDING、RETIRING、REVOKED、EXPIRED。禁用设备不能签发或轮换。
 交接期不会延长原有效期，期间旧凭证只能吊销，不能再次轮换。凭证达到上限报
 `CREDENTIAL_LIMIT`，可改用立即轮换。操作失败时旧凭证状态保持不变。
+
+## M7 设备配置
+
+用户登录后从“我的设备”打开“配置设备”。H5 深链接 `/devices/{deviceId}/config`
+需要同源 SPA 回退。设备 ID 用外部 ID。以下用户接口要求 APP JWT。
+
+|接口|行为|
+|---|---|
+|GET /api/app/voices|允许选择的音色 ID 数组。admin-api 环境变量 DEVICE_VOICES 用逗号分隔，默认 Tina。按网关模型配置，例如 GA 可用仓库默认值 marin。空 ID 跟随网关默认|
+|GET /api/app/devices/{deviceId}/config|只有当前已绑定设备的 owner 能获取完整快照，其他用户和不存在的设备均返回 404|
+|PUT /api/app/devices/{deviceId}/config|提交完整快照及读取时的 version，返回递增后的快照。按设备行锁串行校验 owner 和版本，冲突返回 409 CONFIG_CONFLICT。H5 保留草稿，可放弃并重新加载|
+|GET /internal/devices/{deviceId}/config|仅网关服务令牌，快照另含 status。非 BOUND 返回默认内容。禁止公网反代，禁止记录请求响应体|
+|POST /internal/devices/{deviceId}/presence|可附加 maxControlBytes，范围 512–2048，省略则保留上次值|
+
+新设备默认快照如下。所有字段必填，不能传入额外字段或以字符串代替整数。
+
+```json
+{
+  "version": 0,
+  "config": {
+    "nickname": "",
+    "persona": {"name":"小智","prompt":"","language":"zh-CN","greeting":""},
+    "voice": {"provider":"apiyi","voiceId":""},
+    "audio": {"volume":50},
+    "face": {"preset":"NEUTRAL","colors":{"primary":"#ffffff","secondary":"#000000"}}
+  }
+}
+```
+
+nickname 最多 64 字符，角色名非空且最多 32，提示词最多 1024，问候最多 128。
+语言可选 zh-CN、en-US、ja-JP。音量为 0–100 整数，颜色为六位十六进制 RGB。
+预设限 NEUTRAL、HAPPY、ANGRY、SAD、SLEEPY、DOUBTFUL、COLD、HOT。
+非法配置返回 400 INVALID_CONFIG。分别按 UTF-8 校验新版本的完整快照和
+包含最长 sessionId 的下发信封，任一达到上限即返回 400 CONFIG_TOO_LARGE，
+不改动昵称、版本、配置或审计。成功写入 CONFIG_UPDATE 审计，不记录内容。
+绑定解除时清除昵称和配置，版本继续递增。推送与生效时间见
+[协议说明](DEVICE_PROTOCOL_EXT.md#m7-配置同步)。

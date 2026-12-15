@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
+import { realtimeDefaults } from '../ai/realtime-config.js'
 import { audioFormat, decodeAudio, identifier, validateStart } from '../ai/realtime-protocol.js'
 import { arrayBuffer } from './audio.js'
 import { OutputStream } from './output-stream.js'
 import { PairingChannel } from './pairing-channel.js'
+import { configPush, providerIdentity } from './session-config.js'
 
 export class DeviceSession {
   credentialTimer
@@ -126,8 +128,18 @@ export class DeviceSession {
       this.started = true
       this.requestId = event.requestId
       const capable = Array.isArray(event.features) && event.features.includes('pairing.v1')
-      const limit = event.maxControlBytes
-      if (capable && this.registry?.createPairing && (limit === undefined || (Number.isInteger(limit) && limit >= 512)))
+      const limit = event.maxControlBytes === undefined ? realtimeDefaults.maxControlBytes : event.maxControlBytes
+      const validLimit = Number.isSafeInteger(limit) && limit >= 512
+      if (
+        validLimit &&
+        this.registry?.deviceConfig &&
+        Array.isArray(event.features) &&
+        event.features.includes('config.push.v1')
+      ) {
+        this.configLimit = Math.min(limit, realtimeDefaults.maxControlBytes)
+        void this.registry.presence?.(this.identity.deviceId, { online: true, maxControlBytes: this.configLimit })
+      }
+      if (capable && this.registry?.createPairing && validLimit)
         this.pairing = new PairingChannel(this, this.registry, limit)
       if (capable && event.mode === 'pairing') {
         this.pairingOnly = true
@@ -206,18 +218,59 @@ export class DeviceSession {
   markReady() {
     this.ready = true
     clearTimeout(this.handshakeTimer)
+    const features = []
+    if (this.pairing) features.push('pairing.v1')
+    if (this.configLimit) features.push('config.push.v1')
     this.event('session.ready', null, {
       requestId: this.requestId,
       audio: audioFormat,
-      ...(this.pairing ? { features: ['pairing.v1'] } : {}),
+      ...(features.length ? { features } : {}),
     })
-    void this.pairing?.poll()
+    if (this.configLimit) void this.pollConfig()
+    else void this.pairing?.poll()
+  }
+
+  async pollConfig() {
+    if (this.closed) return
+    const generation = this.pairing?.generation
+    try {
+      const snapshot = await this.registry.deviceConfig(this.identity.deviceId)
+      // Use one consistent read for binding and settings. Don't race a new ticket.
+      if (
+        !this.closed &&
+        !this.pairing?.busy &&
+        generation === this.pairing?.generation &&
+        ['BOUND', 'UNBOUND', 'DISABLED'].includes(snapshot.status)
+      ) {
+        this.pairing?.observe(snapshot.status)
+        if (
+          snapshot.status !== 'DISABLED' &&
+          (snapshot.version > (this.sentVersion ?? -1) || snapshot.status !== this.sentStatus)
+        ) {
+          this.send(configPush(this.sessionId, snapshot, this.configLimit))
+          this.sentVersion = snapshot.version
+          this.sentStatus = snapshot.status
+        }
+      }
+    } catch {
+      if (!this.closed) this.log({ type: 'config_sync_failed' })
+    }
+    if (!this.closed) this.configTimer = setTimeout(() => this.pollConfig(), 2000 + Math.floor(Math.random() * 250))
   }
 
   async connectProvider() {
+    let identity = this.identity
+    if (this.registry?.deviceConfig) {
+      try {
+        const snapshot = await this.registry.deviceConfig(identity.deviceId)
+        identity = providerIdentity(identity, snapshot)
+      } catch {
+        this.log({ type: 'config_load_failed' })
+      }
+    }
     const started = performance.now()
     for (let attempt = 0; attempt <= this.maxRetries && !this.closed; attempt++) {
-      const provider = this.providerFactory(this.identity, (metrics) => {
+      const provider = this.providerFactory(identity, (metrics) => {
         if (!this.closed) this.log({ type: 'metrics', provider: metrics, server: { ...this.metrics } })
       })
       this.provider = provider
@@ -456,6 +509,7 @@ export class DeviceSession {
     if (this.closed) return
     this.closed = true
     this.pairing?.close()
+    clearTimeout(this.configTimer)
     clearTimeout(this.handshakeTimer)
     clearTimeout(this.lifeTimer)
     clearTimeout(this.retryTimer)

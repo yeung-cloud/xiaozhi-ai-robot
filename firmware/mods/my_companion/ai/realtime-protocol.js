@@ -45,6 +45,9 @@ export function parseEvent(text, maxBytes, features = []) {
         if (event.audio?.[side]?.[key] !== audioFormat[side][key]) fail('UNSUPPORTED_AUDIO_FORMAT')
       }
     }
+  } else if (event.type === 'device.config.push' && features.includes('config.push.v1')) {
+    if (controlBytes(text) >= maxBytes) fail('MESSAGE_TOO_LARGE')
+    validatePush(event)
   } else if (event.type === 'device.pairing.result' && features.includes('pairing.v1')) {
     if (controlBytes(text) >= maxBytes) fail('MESSAGE_TOO_LARGE')
     validatePairing(event)
@@ -142,4 +145,39 @@ function validatePairing(event) {
       fail('INVALID_MESSAGE')
   } else if (!['BOUND', 'UNBOUND', 'DISABLED'].includes(event.status)) fail('INVALID_MESSAGE')
   if (Object.keys(event).some((key) => !keys.includes(key))) fail('INVALID_MESSAGE')
+}
+
+function exact(value, keys) {
+  return (
+    value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  )
+}
+
+export function validatePush(event) {
+  if (
+    !exact(event, ['type', 'sessionId', 'version', 'config']) ||
+    event.type !== 'device.config.push' ||
+    !identifier(event.sessionId) ||
+    !Number.isSafeInteger(event.version) ||
+    event.version < 0 ||
+    !exact(event.config, ['audio', 'face'])
+  )
+    fail('INVALID_MESSAGE')
+  const { audio, face } = event.config
+  if (
+    !exact(audio, ['volume']) ||
+    !Number.isInteger(audio.volume) ||
+    audio.volume < 0 ||
+    audio.volume > 100 ||
+    !exact(face, ['preset', 'colors']) ||
+    !['NEUTRAL', 'HAPPY', 'ANGRY', 'SAD', 'SLEEPY', 'DOUBTFUL', 'COLD', 'HOT'].includes(face.preset) ||
+    !exact(face.colors, ['primary', 'secondary'])
+  )
+    fail('INVALID_MESSAGE')
+  for (const color of [face.colors.primary, face.colors.secondary])
+    if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color)) fail('INVALID_MESSAGE')
 }

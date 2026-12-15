@@ -182,7 +182,7 @@ class PairingService {
         db.update("DELETE FROM device_asset WHERE device_id=?", id);
         db.update("DELETE FROM device_config WHERE device_id=?", id);
         db.update("""
-                UPDATE device SET owner_user_id=NULL, nickname=NULL, status=IF(status='DISABLED','DISABLED','UNBOUND')
+                UPDATE device SET owner_user_id=NULL, nickname=NULL, config_version=config_version+1, status=IF(status='DISABLED','DISABLED','UNBOUND')
                 WHERE id=?
                 """, id);
         history(id, device.owner(), action, realm, actor, ip);

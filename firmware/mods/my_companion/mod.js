@@ -44,7 +44,7 @@ export function configureDeviceRuntime({ verifyEvidence, proof, nonce }) {
   if (identity.getDiagnostics().configured && !voice.session && !bootstrap.pending) pairing.start(true)
   return true
 }
-export function configureDevice(value, { confirmed = false, nonce } = {}) {
+export function configureDevice(value, { confirmed = false, nonce = undefined } = {}) {
   if (!identity || !voice) return { ok: false, code: 'NOT_INITIALIZED' }
   if (confirmed !== true) return { ok: false, code: 'EXPLICIT_PROVISION_REQUIRED' }
   if (identity.disposed) return { ok: false, code: 'DISPOSED' }
@@ -84,12 +84,30 @@ export async function onContextCreated(robot) {
     openChannel: () => openDeviceChannel({ runtime, url: voice.options.url, limits: voice.options }),
   })
   const logger = createLogger('realtime', config.debug.enabled)
+  let volume
+  function onConfig(settings) {
+    volume = settings.audio.volume
+    voice.session?.output.setVolume(volume)
+    companion.face.configure(settings.face)
+  }
+  function clearSettings() {
+    volume = undefined
+    try {
+      companion.face.configure({ preset: 'NEUTRAL', colors: { primary: '#ffffff', secondary: '#000000' } })
+    } catch {
+      logger.error('PRESENTATION_ERROR')
+    }
+  }
   const presentation = new RealtimePresentation(companion, logger)
   voice = new DeviceVoice({
     options: config.realtime,
     runtime,
     wifi: companion.wifi,
-    createAudio: (options) => createAudioRuntime(robot, options),
+    createAudio(options) {
+      const audio = createAudioRuntime(robot, options)
+      if (volume !== undefined) audio.output.setVolume(volume)
+      return audio
+    },
     // No authenticated time verifier, duplex proof or host-wide audio lease is installed.
     readiness: () => ({ timeTrusted: trustedTime.isTrusted() }),
     logger,
@@ -103,9 +121,11 @@ export async function onContextCreated(robot) {
       return release
     },
     callbacks: {
+      onConfig,
       onPairing(event) {
         if (event.status === 'UNBOUND' || event.status === 'DISABLED') {
           voice.stop()
+          clearSettings()
           if (event.status === 'UNBOUND') pairing.start(true)
           else {
             pairing.enter()
@@ -123,7 +143,7 @@ export async function onContextCreated(robot) {
     wifi: companion.wifi,
     timer: runtime.timer,
     open: (onResult) =>
-      openDeviceChannel({ runtime, url: voice.options.url, limits: voice.options, pairing: { onResult } }),
+      openDeviceChannel({ runtime, url: voice.options.url, limits: voice.options, pairing: { onResult, onConfig } }),
     render: pairingView(robot.ui.application, {
       confirm: () => pairing.confirmReset(),
       close: () => pairing.dismiss(),
@@ -131,6 +151,7 @@ export async function onContextCreated(robot) {
     }),
     reset() {
       identity.clear()
+      clearSettings()
       identity.persisted = false
       identity.nonce = undefined
       voice.options = config.realtime
