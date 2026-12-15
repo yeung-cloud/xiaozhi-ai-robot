@@ -1,7 +1,7 @@
 # 小智平台本地启动
 
-M1 提供 API、两个独立的前端空页面和三服务 Compose 环境。现有 Node 网关继续使用
-`DEVICE_CREDENTIALS_JSON`，无需指向平台。没有预置账号，登录和业务接口留给后续里程碑。
+平台提供 API、独立管理台和 H5，Compose 启动三个后端服务。现有 Node 网关继续使用
+`DEVICE_CREDENTIALS_JSON`，无需指向平台。没有预置账号。
 本阶段只在本机使用，不对公网开放。
 
 ## 启动与停止
@@ -16,12 +16,27 @@ M1 提供 API、两个独立的前端空页面和三服务 Compose 环境。现�
   set -Ce
   while IFS= read -r line; do
     case "$line" in
-      MYSQL_ROOT_PASSWORD=|MYSQL_PASSWORD=|REDIS_PASSWORD=) printf '%s%s\n' "$line" "$(openssl rand -hex 16)" ;;
+      MYSQL_ROOT_PASSWORD=|MYSQL_PASSWORD=|REDIS_PASSWORD=|JWT_SECRET=) printf '%s%s\n' "$line" "$(openssl rand -hex 32)" ;;
       *) printf '%s\n' "$line" ;;
     esac
   done < .env.example > .env
 )
 ```
+
+已有 M1 配置需追加 `JWT_SECRET`，用 `openssl rand -hex 32` 独立生成。
+在本机私有配置中填写 `ADMIN_BOOTSTRAP_USERNAME` 和 `ADMIN_BOOTSTRAP_PASSWORD`，
+首次创建后妥善保存密码并移除这两项。两项都空则跳过创建。初始化只在管理员表为空时执行，
+修改环境变量不能重置密码。用户名允许 1–64 位英数、点、下划线和连字符，
+密码至少 12 个字符，UTF-8 编码最多 72 字节。
+
+邮箱登录配置 `SMTP_HOST/PORT/USERNAME/PASSWORD/FROM/SSL`（每项均带 SMTP_ 前缀）。
+默认 465 隐式 TLS，SSL=false 时要求 STARTTLS。本机开发可同时设置
+`SPRING_PROFILES_ACTIVE=dev` 和 `MAIL_MODE=log` 后在本地容器日志查看验证码，
+切勿在生产环境启用。微信公众号和网站应用分别设置 `WECHAT_MP_APPID/WECHAT_MP_SECRET`
+及 `WECHAT_OPEN_APPID/WECHAT_OPEN_SECRET`。设置 `WECHAT_CALLBACK_URL` 为微信后台允许的
+HTTPS H5 登录页地址，例如 `https://app.example.org/login`，该路径应返回 H5 的 index.html。
+H5 与 API 用同源反代。缺配置时隐藏对应入口。具体接口和回滚见
+[API](../docs/platform/API.md) 和 [安全说明](../docs/platform/SECURITY.md)。
 
 可按需调整 `ADMIN_API_PORT`，下例使用默认值。校验使用 `config -q`，避免打印密钥。
 首次构建会下载 Maven 依赖，不需要 Go、MinIO 镜像或云账号。
@@ -35,7 +50,7 @@ curl -fsS http://127.0.0.1:8080/v3/api-docs
 docker compose down
 ```
 
-预期三个容器均为 healthy。MySQL 执行查询，Redis 验证 PING。API 只发布到宿主机回环地址。Flyway 首次启动创建 19 张业务表
+预期三个容器均为 healthy。MySQL 执行查询，Redis 验证 PING。API 只发布到宿主机回环地址。Flyway 首次启动创建业务表
 和迁移历史表，后续启动校验版本。Actuator 健康检查包括数据库和 Redis，正常返回
 `{"status":"UP"}`。浏览器可访问 [Swagger UI](http://127.0.0.1:8080/swagger-ui.html)。
 访问不存在的路径应得到 HTTP 404 和 `{"code":"NOT_FOUND","message":"资源不存在"}`。
@@ -80,7 +95,7 @@ export COMPOSE_FILE=docker-compose.yml:compose.local.yml
 
 可在两个前端各自目录运行 `npm run dev` 查看管理台和移动端 H5。
 两端构建均先执行 TypeScript 检查，静态产物位于各自的 `dist/`。
-当前页面仅展示空状态，未发起设备请求。
+H5 开发服务器将 /api 代理到回环地址的 8080 端口。
 
 回滚时先执行 `docker compose down`，备份并保留数据卷和本地配置，再回退平台提交。
 不要用删除卷代替迁移回滚。真机屏幕、Flash、内存、Wi-Fi、WSS 和音频均为

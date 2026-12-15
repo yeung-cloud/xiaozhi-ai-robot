@@ -14,46 +14,16 @@ import java.sql.SQLException;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
-@Testcontainers
-@SpringBootTest
-@AutoConfigureMockMvc
+@org.springframework.test.context.TestPropertySource(properties={"WECHAT_MP_APPID=", "WECHAT_OPEN_APPID="})
 @Import(PlatformIntegrationTest.TestController.class)
-class PlatformIntegrationTest {
-    @Container
-    static final MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.4");
-
-    @Container
-    static final GenericContainer<?> redis = new GenericContainer<>("redis:7.4-alpine").withExposedPorts(6379);
-
-    @DynamicPropertySource
-    static void configure(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", mysql::getJdbcUrl);
-        registry.add("spring.datasource.username", mysql::getUsername);
-        registry.add("spring.datasource.password", mysql::getPassword);
-        registry.add("spring.data.redis.host", redis::getHost);
-        registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
-        registry.add("spring.data.redis.password", () -> "");
-    }
-
-    @Autowired MockMvc mvc;
-    @Autowired JdbcTemplate db;
+class PlatformIntegrationTest extends IntegrationTest {
     @Autowired Flyway flyway;
 
     @Test
@@ -65,11 +35,29 @@ class PlatformIntegrationTest {
     }
 
     @Test
+    void unconfiguredWeChatIsHiddenAndReturnsExplicitError() throws Exception {
+        mvc.perform(get("/api/app/auth/wechat/options")).andExpect(jsonPath("$.mp").value(false));
+        mvc.perform(get("/api/app/auth/wechat/authorize-url").param("scene","mp"))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("WECHAT_NOT_CONFIGURED"));
+    }
+
+    @Test
     void openApiDescribesHealth() throws Exception {
         mvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.openapi").isString())
                 .andExpect(jsonPath("$.paths['/actuator/health'].get").exists());
+    }
+
+    @Test
+    void loginSchemasExposeTheRightFieldsForEachClient() throws Exception {
+        var spec = body(mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()));
+        for (String path : new String[]{"/api/admin/auth/login", "/api/app/auth/email/login"}) {
+            String ref = spec.get("paths").get(path).at("/post/requestBody/content/application~1json/schema/$ref").asText();
+            var fields = spec.at(ref.substring(1)).get("properties");
+            assertThat(fields.has("password")).isEqualTo(path.contains("/admin/"));
+            assertThat(fields.has("code")).isEqualTo(path.contains("/app/"));
+        }
     }
 
     @Test

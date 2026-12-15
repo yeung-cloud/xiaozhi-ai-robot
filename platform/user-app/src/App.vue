@@ -1,10 +1,43 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import Login from './Login.vue'
 import { Empty as VanEmpty } from 'vant'
 import 'vant/es/empty/style'
+
+const tokens = ref<{ accessToken: string; refreshToken: string }>()
+const error = ref('')
+async function logout() {
+  if (!tokens.value) return
+  const revoke = (access: string) => fetch('/api/app/auth/logout', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + access },
+  })
+  try {
+    let response = await revoke(tokens.value.accessToken)
+    if (response.status === 401) {
+      const refresh = await fetch('/api/app/auth/refresh', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: tokens.value.refreshToken }),
+      })
+      if (refresh.ok) {
+        tokens.value = await refresh.json()
+        response = await revoke(tokens.value!.accessToken)
+      } else if (refresh.status !== 401) throw new Error()
+    }
+    if (!response.ok && response.status !== 401) throw new Error()
+    tokens.value = undefined
+    error.value = ''
+  } catch {
+    error.value = '退出失败，请重试'
+  }
+}
 </script>
 
 <template>
   <main>
+    <Login v-if="!tokens" @login="tokens = $event" />
+    <template v-else>
+    <button style="float:right" @click="logout">退出登录</button>
+    <p role="alert">{{ error }}</p>
     <h1>我的小智</h1>
     <VanEmpty description="还没有绑定设备">
       <template #image>
@@ -19,6 +52,7 @@ import 'vant/es/empty/style'
         </svg>
       </template>
     </VanEmpty>
+    </template>
   </main>
 </template>
 

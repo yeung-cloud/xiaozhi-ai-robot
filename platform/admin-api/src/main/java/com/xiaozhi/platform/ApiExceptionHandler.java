@@ -17,6 +17,16 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return new ResponseEntity<>(ApiError.from(status), headers, status);
     }
 
+    @ExceptionHandler(ApiException.class)
+    ResponseEntity<ApiError> known(ApiException error) {
+        return ResponseEntity.status(error.status).body(new ApiError(error.code, error.getMessage()));
+    }
+
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    ResponseEntity<ApiError> denied() {
+        return ResponseEntity.status(403).body(new ApiError("FORBIDDEN", "权限不足"));
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception exception) {
         // Never echo exception text, raw request data or database details.
