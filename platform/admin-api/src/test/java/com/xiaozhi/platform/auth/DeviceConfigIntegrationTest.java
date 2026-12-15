@@ -245,6 +245,21 @@ class DeviceConfigIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void messageIdCannotBeDeletedThroughAnotherDeviceOfTheSameOwner() throws Exception {
+        String second = UUID.randomUUID().toString();
+        db.update("""
+                INSERT INTO device(device_id, model, owner_user_id, status)
+                SELECT ?, model, owner_user_id, status FROM device WHERE device_id=?
+                """,second,internal.substring(internal.lastIndexOf('/')+1));
+        send(internal+"/chat-messages",SERVICE,batch()).andExpect(status().isOk());
+        String chats = path.replace("/config","/chats");
+        long id = body(mvc.perform(get(chats).header("Authorization",owner))).at("/items/0/id").asLong();
+        mvc.perform(delete("/api/app/devices/"+second+"/chats/"+id).header("Authorization",owner))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(chats).header("Authorization",owner)).andExpect(jsonPath("$.items[0].id").value(id));
+    }
+
+    @Test
     void disabledUnboundAndStaleBindingAreDiscarded() throws Exception {
         String write = internal+"/chat-messages";
         send(write,SERVICE,batch().put("bindingId",555)).andExpect(status().isOk());

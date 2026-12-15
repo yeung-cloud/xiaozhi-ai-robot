@@ -30,11 +30,47 @@ class AuthIntegrationTest extends IntegrationTest {
 
     @DynamicPropertySource
     static void channels(DynamicPropertyRegistry registry) {
+        registry.add("CORS_ORIGINS", () -> "https://app.example.org,https://admin.example.org");
         registry.add("WECHAT_MP_APPID", () -> "mpTest");
         registry.add("WECHAT_OPEN_APPID", () -> "openTest");
         registry.add("WECHAT_OPEN_SECRET", () -> UUID.randomUUID().toString());
         registry.add("WECHAT_MP_SECRET", () -> UUID.randomUUID().toString());
         registry.add("WECHAT_CALLBACK_URL", () -> "https://example.org/login");
+    }
+
+    @Test
+    void corsAllowsOnlyExplicitWebOriginsAndNeverGrantsInternalAccess() throws Exception {
+        String trusted = "https://app.example.org";
+        mvc.perform(options(EMAIL+"/login").header("Origin",trusted)
+                .header("Access-Control-Request-Method","POST"))
+                .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin",trusted));
+        for (String origin : new String[]{"null", trusted+".invalid", "http://app.example.org"}) {
+            mvc.perform(post(EMAIL+"/login").header("Origin",origin))
+                    .andExpect(status().isForbidden()).andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        }
+        mvc.perform(options("/internal/devices/unit/config").header("Origin",trusted)
+                .header("Access-Control-Request-Method","GET"))
+                .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test
+    void opaqueOriginsAndPatternsCannotBeConfigured() {
+        for (String origin : new String[]{"*", "null", "https://*.example.org", "https://app.example.org/login",
+                "https://user@app.example.org", "https://example.org?x=1"}) {
+            assertThatIllegalArgumentException().isThrownBy(() -> SecurityConfiguration.trustedOrigin(origin));
+        }
+    }
+
+    @Test
+    void forwardedHeadersCannotBypassLoginIpLimit() throws Exception {
+        for (int i=0; i<=30; i++) {
+            var result = mvc.perform(post(EMAIL+"/login").with(request -> {
+                request.setRemoteAddr("192.0.2.42");
+                return request;
+            }).header("X-Forwarded-For","192.0.2."+i).contentType("application/json")
+                    .content(json.writeValueAsBytes(Map.of("email","limit"+i+"@example.org","code","000000"))));
+            result.andExpect(i<30 ? status().isUnauthorized() : status().isTooManyRequests());
+        }
     }
 
     private ResultActions submit(String url, Object input) throws Exception {

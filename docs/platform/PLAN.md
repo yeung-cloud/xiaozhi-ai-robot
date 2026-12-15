@@ -2,7 +2,7 @@
 
 核对基线为 `7cd84b9a`，工作分支为 `feature/admin-platform`。根目录已有
 `firmware/`、`web/`、`docs/`、`case/`、`schematics/` 和 `.github/`，尚无
-`platform/`。本轮只交付 M0 和 M1，各提交一次。平台独立构建，不进入固件清单。
+`platform/`。首次交付为 M0 和 M1。当前 M0–M10 的 MVP 软件里程碑已完成，真机和外部服务验收另列。平台独立构建，不进入固件清单。
 下文的 MOD 路径相对 `firmware/mods/my_companion/`，网关指其 `server/`。
 
 ## 现状与依据
@@ -39,6 +39,8 @@
   偏好通路。设备安全存储能力、Flash 与 PSRAM 实际可用量 UNKNOWN，硬件均 NOT_TESTED。
 
 ## 与提示词不符之处
+
+M10 复核确认现有部署使用 local 或外部 S3 兼容存储，未内置 MinIO。Node 网关独立运行，同机通过回环访问 API。H5 与管理台由 Compose 的 web profile 提供。当前 dev 已支持仅日志取码，沿用该限制，无需增加测试接口。下面保留初始基线差异。
 
 1. “已联网”不足以进入配对。生产入口未安装 `app/trusted-time.js` 所需的证据验证器，
    普通 SNTP 仍返回 TIME_UNVERIFIED，默认也没有 nonce 源。M6 前须核实可信时间和
@@ -77,23 +79,23 @@
 ## 里程碑、主要文件和测试
 
 表内 API、管理端、H5、部署分别对应 `platform/{admin-api,admin-web,user-app,deploy}/`，
-文档默认在 `docs/platform/`。M2 以后均为计划。每次 API 变更在其目录运行
+文档默认在 `docs/platform/`。下表为原计划及当前交付状态。每次 API 变更在其目录运行
 `mvn -q -B verify`，前端各自运行 `npm ci && npm run build`，网关变更在其目录运行
 `npm ci && npm test`。固件命令在 `firmware/` 用仓库脚本运行。
 
-|阶段|目标和主要文件|验证重点与风险|
-|---|---|---|
-|M0|现状核对和 PLAN.md|基线命令见下，检查文件引用与 git diff|
-|M1|API 的 pom.xml、Dockerfile、src/main、src/test、db/migration/V1__*.sql，管理端与 H5 的 package*.json、vite.config.ts、src，部署的 docker-compose.yml、.env.example 和启动说明|JUnit 5 与 Testcontainers MySQL 验证迁移、约束、健康、错误和 OpenAPI，双端构建，Compose 启动复查后 down|
-|M2|API 的 auth、security、identity 模块和测试，配置模板、SECURITY.md|模拟微信两场景和 SMTP，测 state 一次性与跳转、验证码时限、频控、JWT 撤销和 RBAC|
-|M3|API 的 device、credential、audit，管理端 src/views/devices，API.md|测导入冲突、仅一次展示、轮换窗口、吊销、越权与审计脱敏|
-|M4|网关 config.js、server.js、auth.js、device-registry.js、tests，API 的 internal 和 presence，ARCHITECTURE.md|测 env 回归、platform 缓存失效、重放、在线上下线及旧客户端|
-|M5|API 的 pairing、binding、audit，H5 的 src/views/Bind.vue，网关 device-session.js，PAIRING.md|测过期、重复、限流、竞态、强制解绑、IDOR 与默认配置恢复|
-|M6|MOD 的 mod.js、manifest.json、app/device-*.js、ai/device-channel.js、ai/realtime-*.js、绑定视图、simulator/tests，网关会话，DEVICE_PROTOCOL_EXT.md|新旧两向模拟、无能力静默、错误消息拒绝，npm test 和 MOD 构建，二维码与持久化 NOT_TESTED|
-|M7|API 的 config、persona，网关 config.js、device-session.js，MOD 的 ai/protocol.js、app/companion.js、hardware/face.js|测版本冲突、多字节边界、离线重拉、无能力不推送、下次会话参数|
-|M8|API 的 asset、chat，H5 的 src/views/Face.vue、Chats.vue，网关转写处理，ASSET_PIPELINE_SPIKE.md|测 JSON schema、预览与回退、跨用户隔离、关闭存储、删除和清空|
-|M9|两端 src/router、src/views、src/stores、Dockerfile，部署 nginx 配置，docs/admin-platform.md|双端构建，微信和普通浏览器回跳、移动端布局、管理权限与深链接刷新|
-|M10|部署配置、platform 下模拟设备脚本、RUNBOOK.md、SECURITY.md、API.md、真机清单|WSS 模拟签发至扫码确认和配置，复测旧协议、日志脱敏、内网边界、备份恢复|
+|阶段|状态|目标和主要文件|验证重点与风险|
+|---|---|---|---|
+|M0|已完成|现状核对和 PLAN.md|基线命令见下，检查文件引用与 git diff|
+|M1|已完成|API 的 pom.xml、Dockerfile、src/main、src/test、db/migration/V1__*.sql，管理端与 H5 的 package*.json、vite.config.ts、src，部署的 docker-compose.yml、.env.example 和启动说明|JUnit 5 与 Testcontainers MySQL 验证迁移、约束、健康、错误和 OpenAPI，双端构建，Compose 启动复查后 down|
+|M2|已完成|API 的 auth、security、identity 模块和测试，配置模板、SECURITY.md|模拟微信两场景和 SMTP，测 state 一次性与跳转、验证码时限、频控、JWT 撤销和 RBAC|
+|M3|已完成|API 的 device、credential、audit，管理端 src/views/devices，API.md|测导入冲突、仅一次展示、轮换窗口、吊销、越权与审计脱敏|
+|M4|已完成|网关 config.js、server.js、auth.js、device-registry.js、tests，API 的 internal 和 presence，ARCHITECTURE.md|测 env 回归、platform 缓存失效、重放、在线上下线及旧客户端|
+|M5|已完成|API 的 pairing、binding、audit，H5 的 src/views/Bind.vue，网关 device-session.js，PAIRING.md|测过期、重复、限流、竞态、强制解绑、IDOR 与默认配置恢复|
+|M6|已完成|MOD 的 mod.js、manifest.json、app/device-*.js、ai/device-channel.js、ai/realtime-*.js、绑定视图、simulator/tests，网关会话，DEVICE_PROTOCOL_EXT.md|新旧两向模拟、无能力静默、错误消息拒绝，npm test 和 MOD 构建，二维码与持久化 NOT_TESTED|
+|M7|已完成|API 的 config、persona，网关 config.js、device-session.js，MOD 的 ai/protocol.js、app/companion.js、hardware/face.js|测版本冲突、多字节边界、离线重拉、无能力不推送、下次会话参数|
+|M8|已完成|API 的 asset、chat，H5 的 src/views/Face.vue、Chats.vue，网关转写处理，ASSET_PIPELINE_SPIKE.md|测 JSON schema、预览与回退、跨用户隔离、关闭存储、删除和清空|
+|M9|已完成|两端 src/router、src/views、src/stores、Dockerfile，部署 nginx 配置，docs/admin-platform.md|双端构建，微信和普通浏览器回跳、移动端布局、管理权限与深链接刷新|
+|M10|已完成|部署配置、platform 下模拟设备脚本、RUNBOOK.md、SECURITY.md、API.md、真机清单|WSS 模拟签发至扫码确认和配置，复测旧协议、日志脱敏、内网边界、备份恢复|
 
 ## M0 实测基线与回滚
 
@@ -171,3 +173,18 @@ V5 插入 sys_param 的 pairing.ttlSeconds。签发时以该参数行串行分�
 - V8 增加管理权限和初始角色模板。系统参数只允许修改已有运行时消费者的 pairing.ttlSeconds。封禁撤销 APP 会话，解绑按现有流程清理设备配置。前端复用一个多阶段镜像定义，部署、人工验证与回滚见 [管理台与 H5 部署](../admin-platform.md)。
 - admin-api 的 `mvn -q -B verify` 通过 52 项，两个前端的 `npm run build` 通过。两端均无既有前端测试框架。默认 Compose 配置校验和镜像构建成功，本机默认网桥下 API 无法连接 MySQL 和 Redis。使用 compose.local.yml 后 5 个容器健康，Chrome 以 1280px 管理台及 360px H5 联调真实本地 API。验证了注册、开发邮箱码、绑定链接、模板、配置、表情、聊天单删与清空、审核、参数、强制解绑、封禁与审计。配对请求和聊天写入由脚本直接调用内网接口。另以 320px 和 414px 模拟微信两种 UA 和授权回跳，未访问真实微信。
 - NOT_TESTED 包括真实邮件和微信授权、公网部署、生产 TLS、真实上游和 CoreS3。硬件验证沿用 M8 步骤。
+
+## M10 执行计划
+
+1. 复查设备、凭证、模板、资产、聊天的归属条件和登录、配对限流。补充跨设备删除、CORS 与代理边界回归。限制日志字段，检查忽略规则及本地所有 Git 引用。
+2. 用独立 Compose 项目、动态回环端口、临时 TLS 证书和仅 dev 的日志取码跑通两端 nginx、API、MySQL、Redis 与真实网关。只替换付费语音上游，验证 WSS 配对、推送、模拟 PCM 与转写、删除、解绑及无 features 的 v1 会话。
+3. 整理中文入口、部署样例、安全和运维清单。重跑构建、测试和密钥扫描，记录实际结果与 NOT_TESTED，按 M10 单独提交。
+
+## M10 验收结果
+
+- `platform/admin-api` 的 `mvn -q -B verify` 通过 56 项，失败、错误、跳过均为 0。MySQL 8.4、Redis 7.4 使用 Testcontainers。新增跨设备删除隔离、CORS 和转发头限流回归。
+- `platform/admin-web` 和 `platform/user-app` 各运行 `npm ci --no-audit --no-fund`、`npm run build` 成功。网关目录同样安装依赖后 `npm test` 通过 78 项。固件目录 `npm test` 通过 404 单测、161 模拟器、78 网关，共 643 项，失败与跳过均为 0。网关在两处重复运行，未重复计入总数。
+- 根目录 `platform/e2e/run.sh` 实测 2/2。Compose 使用本地网络覆盖，临时证书校验通过。错误设备凭证返回 401。模拟设备经 WSS 配对、登录、绑定、收配置、重连、双向 PCM、网关写转写、查看、单删、清空和解绑，验证越权、默认值恢复及日志脱敏。旧设备省略 features，经过绑定、改配置和解绑，完成 3 轮模拟音频、2 次心跳，未接收扩展消息或断线。未调用真实语音上游。
+- 使用 nginx:alpine、临时证书执行 `nginx -t`，另用本机回环临时端口验证 12 项 HTTPS 路由，包括三个域名各两项内网拒绝。临时栈使用 `mysqldump` 备份，导入同一 MySQL 实例的新空库，迁移、设备、凭证、审计、用户、聊天 6 项计数一致。密钥检查范围与命中说明见[安全复查](SECURITY.md#m10-安全复查)。
+- 固件目录 `npm run build` 缺 MODDABLE，`npm run mod:build -- mods/my_companion/manifest.json` 缺 mcrun，未生成板端验收产物。`npm exec -- tsc --noEmit --project tsconfig.json` 未通过，1591 条诊断。对照 M9 同依赖副本，归一化路径与行列后诊断一致，包括 Node 类型和 MOD 模块解析。本轮未修改板端代码或工具链。
+- **NOT_TESTED** CoreS3 的屏幕、扫码、持久化、Wi-Fi、音频、内存、实际 WSS，真实微信、SMTP、APIYi、外部对象存储、腾讯云与生产 TLS、整站灾备恢复。E2E 以 API 请求模拟网页操作，WSS 直连本地网关。人工步骤和回滚见[运维手册](RUNBOOK.md)。M10 无数据库迁移，不改变默认 env 模式与 v1 实时协议。

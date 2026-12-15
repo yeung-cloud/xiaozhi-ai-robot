@@ -2,15 +2,21 @@ server {
     listen ${WEB_PORT};
     root /usr/share/nginx/html;
     access_log off;
+    # nginx error messages can include the entire pairing or OAuth query string.
+    error_log /dev/null;
+    client_max_body_size 256k;
     add_header Referrer-Policy no-referrer always;
     add_header X-Content-Type-Options nosniff always;
     location /api/${API_REALM}/ {
         proxy_pass http://${API_HOST}:8080/api/${API_REALM}/;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-Proto "";
+        proxy_set_header X-Forwarded-Host "";
     }
     location /api/ { return 404; }
-    location /internal/ { return 404; }
+    location ^~ /internal { return 404; }
     location /assets/ { try_files $uri =404; }
     location / { try_files $uri /index.html; }
 }

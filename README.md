@@ -4,6 +4,12 @@
 项目结构、运行命令和已知限制见 [中文开发文档](firmware/mods/my_companion/docs/CODEBASE_DOC.md)，服务端配置见 [API 配置说明](firmware/mods/my_companion/docs/APIYI_REALTIME.md)。
 API Key 通过服务端环境变量或被 Git 忽略的 `local-config.js` 配置；默认模拟器使用 Mock。原项目历史、许可证及说明保留如下。
 
+## 小智管理后台与扫码绑定
+
+管理员在管理后台注册设备、签发凭证和管理角色模板。用户用微信或手机相机扫描小智屏幕上的二维码，在 H5 登录并确认绑定，即可调节音量、音色和表情，查看或删除聊天文字。也可以手动输入设备显示的六位码。
+
+快速体验无需真机。在装有 Docker Compose v2、Node 24、npm 和 OpenSSL 的 Linux 电脑上，从仓库根目录运行 `platform/e2e/run.sh`。脚本启动独立测试栈，模拟新旧设备并在结束后清理。要打开管理台和 H5、接入自己的设备或部署到服务器，请看[管理平台使用指南](docs/admin-platform.md)。现有网关仍默认使用环境变量鉴权。
+
 # Stack-chan
 
 [![Build Stack-chan Firmware](https://github.com/stack-chan/stack-chan/actions/workflows/build.yml/badge.svg)](https://github.com/stack-chan/stack-chan/actions/workflows/build.yml)

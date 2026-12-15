@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.springframework.core.annotation.Order;
@@ -67,11 +68,26 @@ class SecurityConfiguration {
         return new BCryptPasswordEncoder(12);
     }
 
+    static String trustedOrigin(String value) {
+        // Never grant credentials to opaque origins ("null") or origin patterns.
+        try {
+            URI origin = new URI(value);
+            if (("https".equals(origin.getScheme()) || "http".equals(origin.getScheme()))
+                    && origin.getHost() != null && origin.getUserInfo() == null
+                    && origin.getPort() <= 65535 && origin.getPort() != 0
+                    && origin.getRawQuery() == null && origin.getRawFragment() == null
+                    && origin.getRawPath().isEmpty() && !value.endsWith(":")) return value;
+        } catch (java.net.URISyntaxException ignored) {
+            // Do not include the configured value in startup errors.
+        }
+        throw new IllegalArgumentException("Invalid CORS_ORIGINS");
+    }
+
     @Bean
     SecurityFilterChain security(HttpSecurity http, Sessions sessions, JdbcTemplate db, ObjectMapper json,
             @Value("${CORS_ORIGINS:}") List<String> origins) throws Exception {
         var cors = new CorsConfiguration();
-        cors.setAllowedOrigins(origins);
+        cors.setAllowedOrigins(origins.stream().map(SecurityConfiguration::trustedOrigin).toList());
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
         cors.setAllowCredentials(true);

@@ -68,7 +68,7 @@ export class DeviceSession {
         this.provider?.setOutputPaused?.(paused)
         this.log({
           type: 'output_pressure',
-          requestId: this.requestId,
+          sessionId: this.sessionId,
           turnId: this.response?.id ?? null,
           paused,
           queue: this.output?.snapshot() ?? null,
@@ -321,7 +321,6 @@ export class DeviceSession {
           break
         this.log({
           type: 'provider_retry',
-          requestId: this.requestId,
           sessionId: this.sessionId,
           attempt: attempt + 1,
           nextAttempt: attempt + 2,
@@ -364,7 +363,6 @@ export class DeviceSession {
         connectingError(code)
         this.log({
           type: 'provider_failure',
-          requestId: this.requestId,
           sessionId: this.sessionId,
           turnId: this.response?.id ?? null,
           code: typeof code === 'string' && /^[A-Z][A-Z_]{1,63}$/.test(code) ? code : 'PROVIDER_UNAVAILABLE',
@@ -499,7 +497,6 @@ export class DeviceSession {
     this.history?.finish()
     this.log({
       type: 'stream_completed',
-      requestId: this.requestId,
       sessionId: this.sessionId,
       turnId: this.response.id,
       server: { ...this.metrics },
@@ -528,7 +525,6 @@ export class DeviceSession {
     this.log({
       type: 'error',
       code,
-      requestId: this.requestId,
       sessionId: this.sessionId,
       turnId: this.response?.id ?? null,
       queue: failureQueue,
