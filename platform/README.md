@@ -1,0 +1,76 @@
+# 小智平台本地启动
+
+M1 提供 API、两个独立的前端空页面和四服务 Compose 环境。现有 Node 网关继续使用
+`DEVICE_CREDENTIALS_JSON`，无需指向平台。没有预置账号，登录和业务接口留给后续里程碑。
+本阶段只在本机使用，不对公网开放。
+
+## 启动与停止
+
+使用 Docker Compose v2。在 `platform/deploy/` 首次运行时创建本机配置。已有
+`.env` 和数据卷时保留原配置，修改环境变量不会自动重置已有数据库用户的密码。
+下例使用 OpenSSL 为每个空值分别生成随机值，不覆盖现有文件。
+
+```sh
+(
+  umask 077
+  set -Ce
+  while IFS= read -r line; do
+    case "$line" in
+      *=) printf '%s%s\n' "$line" "$(openssl rand -hex 16)" ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done < .env.example > .env
+)
+```
+
+可按需调整 `ADMIN_API_PORT`，下例使用默认值。校验使用 `config -q`，避免打印密钥。
+首次构建会下载 Maven 和 Go 依赖。由于本次未能拉取上游 MinIO 镜像，
+`minio/Dockerfile` 固定 Go 模块版本构建社区版。下载站已提示项目归档，
+上线前需复核维护与安全更新来源。MinIO 仅在内网启动，本阶段尚未接入对象读写。
+
+```sh
+docker compose config -q
+docker compose up --build -d --wait --wait-timeout 120
+docker compose ps
+curl -fsS http://127.0.0.1:8080/actuator/health
+curl -fsS http://127.0.0.1:8080/v3/api-docs
+docker compose down
+```
+
+预期四个容器均为 healthy。MySQL 执行查询，Redis 验证 PING，MinIO 检查
+`/minio/health/ready`。API 只发布到宿主机回环地址。Flyway 首次启动创建 19 张业务表
+和迁移历史表，后续启动校验版本。Actuator 健康检查包括数据库和 Redis，正常返回
+`{"status":"UP"}`。浏览器可访问 [Swagger UI](http://127.0.0.1:8080/swagger-ui.html)。
+访问不存在的路径应得到 HTTP 404 和 `{"code":"NOT_FOUND","message":"资源不存在"}`。
+
+### 本机 Docker 网桥受限时
+
+如果三个依赖都健康，API 却连接 MySQL 超时，且 Docker 网桥禁止容器间转发，
+可在上述命令前执行以下命令，保持同一终端直到 `down` 后再 `unset COMPOSE_FILE`。
+
+```sh
+export COMPOSE_FILE=docker-compose.yml:compose.local.yml
+```
+
+这个可选配置在 Compose 2.26.1 实测。API 和 Redis 共享 MySQL 容器的网络命名空间，
+通过回环地址互通，API 端口映射会显示在 MySQL 名下。仍然只发布 API 端口。
+该配置仅用于本机排查和开发。切换模式前请先用原模式执行 `docker compose down`。
+
+## 开发验证
+
+在 `platform/` 下运行，需 Java 21、Maven 3.9、Docker、Node 24 和 npm 11。
+测试通过 Testcontainers 启动隔离的 MySQL 8.4 和 Redis，不使用部署数据卷或密钥。
+
+```sh
+(cd admin-api && mvn -q -B verify)
+(cd admin-web && npm ci && npm run build)
+(cd user-app && npm ci && npm run build)
+```
+
+可在两个前端各自目录运行 `npm run dev` 查看管理台和移动端 H5。
+两端构建均先执行 TypeScript 检查，静态产物位于各自的 `dist/`。
+当前页面仅展示空状态，未发起设备请求。
+
+回滚时先执行 `docker compose down`，备份并保留数据卷和本地配置，再回退平台提交。
+不要用删除卷代替迁移回滚。真机屏幕、Flash、内存、Wi-Fi、WSS 和音频均为
+NOT_TESTED，后续人工验证步骤见 [实施计划](../docs/platform/PLAN.md)。
