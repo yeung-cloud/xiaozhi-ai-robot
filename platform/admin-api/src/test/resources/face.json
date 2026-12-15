@@ -1,0 +1,49 @@
+{
+  "format": "tech.stackchan.face",
+  "version": 1,
+  "kind": "shape",
+  "name": "星星",
+  "emotion": "DOUBTFUL",
+  "colors": {
+    "primary": "#ffffff",
+    "secondary": "#202020"
+  },
+  "mouth": 0,
+  "canvas": {
+    "left": 60,
+    "top": 60,
+    "width": 200,
+    "height": 120
+  },
+  "shape": {
+    "eyes": {
+      "left": {
+        "x": 30,
+        "y": 33,
+        "shape": "circle",
+        "radius": 8,
+        "eyelidWidth": 16,
+        "eyelidHeight": 16
+      },
+      "right": {
+        "x": 170,
+        "y": 36,
+        "shape": "roundRect",
+        "width": 16,
+        "height": 16,
+        "r": 4,
+        "eyelidWidth": 16,
+        "eyelidHeight": 16
+      }
+    },
+    "mouth": {
+      "visible": true,
+      "x": 100,
+      "y": 88,
+      "minWidth": 50,
+      "maxWidth": 90,
+      "minHeight": 8,
+      "maxHeight": 58
+    }
+  }
+}

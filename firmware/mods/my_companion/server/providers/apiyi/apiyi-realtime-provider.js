@@ -170,12 +170,13 @@ export class ApiYiRealtimeProvider extends RealtimeProvider {
     } else if (event.type === 'input_audio_buffer.speech_started')
       this.emit('speech_started', { itemId: event.item_id })
     else if (event.type === 'input_audio_buffer.speech_stopped') this.emit('speech_stopped', { itemId: event.item_id })
+    else if (event.type === 'input_audio_buffer.committed') this.emit('input_committed', { itemId: event.item_id })
     else if (event.type === 'conversation.item.input_audio_transcription.delta') {
       if (typeof event.delta === 'string' && event.delta.length <= 4096)
-        this.emit('input_transcript_delta', { delta: event.delta })
+        this.emit('input_transcript_delta', { itemId: event.item_id, delta: event.delta })
     } else if (event.type === 'conversation.item.input_audio_transcription.completed') {
       if (typeof event.transcript === 'string' && event.transcript.length <= 16384)
-        this.emit('input_transcript_done', { text: event.transcript })
+        this.emit('input_transcript_done', { itemId: event.item_id, text: event.transcript })
     } else if (event.type === 'response.created') {
       const id = event.response?.id
       if (this.cancelled.has(id)) return

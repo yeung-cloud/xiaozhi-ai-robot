@@ -153,3 +153,23 @@ test('bootstrap traverses authenticated socket/config using strict credentials w
   assert.equal(result.code, 'AUDIO_DUPLEX_UNVERIFIED')
   assert.equal(bootstrap.getDiagnostics().audioStarted, false)
 })
+
+test('failure logs correlate by server session without echoing the client request ID', async (t) => {
+  const records = []
+  const server = await new AIServer({
+    port: 0,
+    devices: [{ deviceId: 'unit-1', tokens: [token] }],
+    providerFactory: () => {
+      throw new Error(token)
+    },
+    log: (entry) => records.push(entry),
+  }).start()
+  t.after(() => server.close())
+  const socket = new WebSocket(server.url, { headers: headers() })
+  await once(socket, 'open')
+  const closed = once(socket, 'close')
+  socket.send(JSON.stringify({ type: 'session.start', version: 1, deviceId: 'unit-1', requestId: token }))
+  await closed
+  assert.ok(records.some((entry) => entry.type === 'error' && entry.sessionId))
+  assert.ok(!JSON.stringify(records).includes(token))
+})

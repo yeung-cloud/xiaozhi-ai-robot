@@ -11,6 +11,8 @@ export class RealtimeSession {
     wifi,
     input,
     output,
+    onPairing = undefined,
+    onConfig = undefined,
     onPhase = () => {},
     onStatus = () => {},
     onTextDelta = () => {},
@@ -23,6 +25,8 @@ export class RealtimeSession {
     this.wifi = wifi
     this.input = input
     this.output = output
+    this.onPairing = onPairing
+    this.onConfig = onConfig
     this.onPhase = onPhase
     this.onStatus = onStatus
     this.onTextDelta = onTextDelta
@@ -115,6 +119,12 @@ export class RealtimeSession {
     if (this.running) return
     const start = { type: 'session.start', version: 1, deviceId: this.options.deviceId, requestId: 'validation' }
     for (const key of ['personaId', 'voiceId', 'userId']) if (this.options[key]) start[key] = this.options[key]
+    if (this.onPairing || this.onConfig) {
+      start.features = []
+      if (this.onPairing) start.features.push('pairing.v1')
+      if (this.onConfig) start.features.push('config.push.v1')
+      start.maxControlBytes = this.options.maxControlBytes
+    }
     validateStart(start)
     this.startMessage = start
     this.metrics = this.newMetrics()
@@ -147,6 +157,7 @@ export class RealtimeSession {
   }
 
   opened() {
+    this.features = []
     this.client.send({ ...this.startMessage, requestId: this.requestId })
   }
 
@@ -154,7 +165,7 @@ export class RealtimeSession {
     if (data instanceof ArrayBuffer) return this.receiveAudio(data)
     let event
     try {
-      event = parseEvent(data, this.options.maxControlBytes)
+      event = parseEvent(data, this.options.maxControlBytes, this.features)
     } catch {
       this.metrics.protocolErrors += 1
       // One invalid event is tolerable; repeated invalid data closes the peer.
@@ -170,6 +181,10 @@ export class RealtimeSession {
     if (event.type === 'session.ready') {
       if (this.status === 'CONNECTED' || event.requestId !== this.requestId) fail('SESSION_MISMATCH')
       this.clear('connect')
+      this.features =
+        this.startMessage.features?.filter((name) => Array.isArray(event.features) && event.features.includes(name)) ??
+        []
+      this.configVersion = -1
       this.sessionId = event.sessionId
       this.lastAudioTrace = null
       this.turnCounter = 0
@@ -190,6 +205,18 @@ export class RealtimeSession {
       return
     }
     if (this.status !== 'CONNECTED' || event.sessionId !== this.sessionId) return
+    if (event.type === 'device.config.push') {
+      if (event.version > this.configVersion) {
+        this.configVersion = event.version
+        this.present(this.onConfig, event.config)
+      }
+      return
+    }
+    if (event.type === 'device.pairing.result') {
+      if (event.requestId !== undefined || event.status === 'PENDING') fail('INVALID_MESSAGE')
+      this.present(this.onPairing, event)
+      return
+    }
     if (event.type === 'session.pong') {
       if (event.sequence === this.pendingPing) {
         this.pendingPing = null
@@ -481,6 +508,7 @@ export class RealtimeSession {
         this.logger.error('RESOURCE_RELEASE_ERROR')
       }
     }
+    this.onConfig = this.onPairing = undefined
     this.onPhase = this.onStatus = this.onTextDelta = this.onEmotion = this.onAction = () => {}
   }
 }

@@ -1,0 +1,59 @@
+# 放在宿主 nginx 的 http 块内。替换三个域名和证书路径，示例使用覆盖三个域名的同一证书。
+# 入口直接接收客户端连接。如有 CDN，须另行核实可信代理和真实来源地址。
+limit_req_zone $binary_remote_addr zone=xiaozhi_web:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=xiaozhi_ws:10m rate=2r/s;
+
+map $host $xiaozhi_web_port {
+    default           0;
+    admin.example.org 8081;
+    app.example.org   8082;
+}
+
+server {
+    listen 443 ssl;
+    server_name admin.example.org app.example.org;
+    ssl_certificate     /etc/nginx/xiaozhi/fullchain.pem;
+    ssl_certificate_key /etc/nginx/xiaozhi/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    # 错误日志也可能包含原始请求行中的二维码令牌或微信 code。
+    error_log /dev/null;
+    client_max_body_size 256k;
+    limit_req_status 429;
+
+    if ($xiaozhi_web_port = 0) { return 404; }
+    location ^~ /internal { return 404; }
+    location / {
+        limit_req zone=xiaozhi_web burst=40 nodelay;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header Forwarded "";
+        proxy_pass http://127.0.0.1:$xiaozhi_web_port;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name device.example.org;
+    ssl_certificate     /etc/nginx/xiaozhi/fullchain.pem;
+    ssl_certificate_key /etc/nginx/xiaozhi/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    error_log /dev/null;
+    limit_req_status 429;
+
+    location ^~ /internal { return 404; }
+    location = /api/realtime {
+        limit_req zone=xiaozhi_ws burst=8 nodelay;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header Forwarded "";
+        proxy_read_timeout 75s;
+        proxy_send_timeout 75s;
+        proxy_pass http://127.0.0.1:8787;
+    }
+    location / { return 404; }
+}

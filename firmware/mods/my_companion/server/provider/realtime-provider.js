@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events'
 // peer payloads/errors are never logged or forwarded as arbitrary device events.
 export const providerEvents = Object.freeze([
   'session_ready',
+  'input_committed',
   'input_transcript_delta',
   'input_transcript_done',
   'text_delta',

@@ -27,7 +27,7 @@ export function validateStart(value) {
   return value
 }
 
-export function parseEvent(text, maxBytes) {
+export function parseEvent(text, maxBytes, features = []) {
   // Checking JS length first avoids parsing enormous strings. Byte limit is also
   // enforced by the transport before decoding; protocol fields below are bounded.
   if (typeof text !== 'string' || text.length > maxBytes) fail('MESSAGE_TOO_LARGE')
@@ -45,6 +45,12 @@ export function parseEvent(text, maxBytes) {
         if (event.audio?.[side]?.[key] !== audioFormat[side][key]) fail('UNSUPPORTED_AUDIO_FORMAT')
       }
     }
+  } else if (event.type === 'device.config.push' && features.includes('config.push.v1')) {
+    if (controlBytes(text) >= maxBytes) fail('MESSAGE_TOO_LARGE')
+    validatePush(event)
+  } else if (event.type === 'device.pairing.result' && features.includes('pairing.v1')) {
+    if (controlBytes(text) >= maxBytes) fail('MESSAGE_TOO_LARGE')
+    validatePairing(event)
   } else if (event.type === 'error') {
     if (typeof event.code !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(event.code)) fail('INVALID_MESSAGE')
   } else if (event.type === 'session.pong') {
@@ -106,4 +112,72 @@ export function decodeAudio(frame, direction, maxBytes) {
   )
     fail('INVALID_AUDIO_HEADER')
   return { turnId, sequence, pcm: frame.slice(16) }
+}
+
+// XS exposes ArrayBuffer.fromString. Count without allocating a second buffer on either runtime.
+export function controlBytes(text) {
+  let bytes = 0
+  for (const char of text) {
+    const point = char.codePointAt(0)
+    bytes += point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4
+  }
+  return bytes
+}
+
+function validatePairing(event) {
+  const keys = ['type', 'sessionId', 'requestId', 'status']
+  if (event.requestId !== undefined && !identifier(event.requestId)) fail('INVALID_MESSAGE')
+  if (event.status === 'PENDING') {
+    keys.push('qrUrl', 'shortCode', 'expiresAt')
+    if (
+      !event.requestId ||
+      typeof event.qrUrl !== 'string' ||
+      !/^https:\/\/[A-Za-z0-9.-]{1,253}\/bind\?t=[A-Za-z0-9_-]{43}$/.test(event.qrUrl) ||
+      typeof event.shortCode !== 'string' ||
+      !/^\d{6}$/.test(event.shortCode) ||
+      !Number.isSafeInteger(event.expiresAt) ||
+      event.expiresAt <= 0
+    )
+      fail('INVALID_MESSAGE')
+  } else if (event.status === 'ERROR') {
+    keys.push('code')
+    if (!['INVALID_REQUEST', 'PAIRING_BUSY', 'PAIRING_UNAVAILABLE', 'MESSAGE_TOO_LARGE'].includes(event.code))
+      fail('INVALID_MESSAGE')
+  } else if (!['BOUND', 'UNBOUND', 'DISABLED'].includes(event.status)) fail('INVALID_MESSAGE')
+  if (Object.keys(event).some((key) => !keys.includes(key))) fail('INVALID_MESSAGE')
+}
+
+function exact(value, keys) {
+  return (
+    value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  )
+}
+
+export function validatePush(event) {
+  if (
+    !exact(event, ['type', 'sessionId', 'version', 'config']) ||
+    event.type !== 'device.config.push' ||
+    !identifier(event.sessionId) ||
+    !Number.isSafeInteger(event.version) ||
+    event.version < 0 ||
+    !exact(event.config, ['audio', 'face'])
+  )
+    fail('INVALID_MESSAGE')
+  const { audio, face } = event.config
+  if (
+    !exact(audio, ['volume']) ||
+    !Number.isInteger(audio.volume) ||
+    audio.volume < 0 ||
+    audio.volume > 100 ||
+    !exact(face, ['preset', 'colors']) ||
+    !['NEUTRAL', 'HAPPY', 'ANGRY', 'SAD', 'SLEEPY', 'DOUBTFUL', 'COLD', 'HOT'].includes(face.preset) ||
+    !exact(face.colors, ['primary', 'secondary'])
+  )
+    fail('INVALID_MESSAGE')
+  for (const color of [face.colors.primary, face.colors.secondary])
+    if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color)) fail('INVALID_MESSAGE')
 }

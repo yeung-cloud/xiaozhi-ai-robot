@@ -1,16 +1,35 @@
 import { randomUUID } from 'node:crypto'
+import { realtimeDefaults } from '../ai/realtime-config.js'
 import { audioFormat, decodeAudio, identifier, validateStart } from '../ai/realtime-protocol.js'
 import { arrayBuffer } from './audio.js'
 import { OutputStream } from './output-stream.js'
+import { PairingChannel } from './pairing-channel.js'
+import { configPush, providerIdentity } from './session-config.js'
+
+import { TurnHistory } from './turn-history.js'
 
 export class DeviceSession {
+  credentialTimer
+  refreshTimer
+  ip
+
   constructor(
     socket,
     identity,
-    { providerFactory, tools, log, onClose, maxRetries = 2, retryDelayMs = 250, maxSessionMs = 1800000 },
+    {
+      registry = undefined,
+      providerFactory,
+      tools,
+      log,
+      onClose,
+      maxRetries = 2,
+      retryDelayMs = 250,
+      maxSessionMs = 1800000,
+    },
   ) {
     this.socket = socket
     this.identity = identity
+    this.registry = registry
     this.providerFactory = providerFactory
     this.tools = tools
     this.log = (record) => {
@@ -49,7 +68,7 @@ export class DeviceSession {
         this.provider?.setOutputPaused?.(paused)
         this.log({
           type: 'output_pressure',
-          requestId: this.requestId,
+          sessionId: this.sessionId,
           turnId: this.response?.id ?? null,
           paused,
           queue: this.output?.snapshot() ?? null,
@@ -63,7 +82,7 @@ export class DeviceSession {
     socket.on('message', (bytes, binary) => {
       if (this.closed) return
       try {
-        binary ? this.audio(arrayBuffer(bytes)) : this.control(JSON.parse(bytes.toString('utf8')))
+        binary ? this.audio(arrayBuffer(bytes)) : this.control(JSON.parse(bytes.toString('utf8')), bytes.byteLength)
       } catch {
         this.fail('INVALID_MESSAGE')
       }
@@ -83,7 +102,7 @@ export class DeviceSession {
     this.send({ type, sessionId: this.sessionId, ...(turnId ? { turnId } : {}), ...fields })
   }
 
-  control(event) {
+  control(event, bytes) {
     const now = performance.now()
     if (!this.controlRate || now - this.controlRate.start > 1000) this.controlRate = { start: now, count: 0 }
     if (++this.controlRate.count > 100) {
@@ -106,8 +125,29 @@ export class DeviceSession {
         this.fail('DEVICE_UNAUTHORIZED')
         return
       }
+      if (typeof event.modVersion === 'string' && /^[A-Za-z0-9.+_-]{1,64}$/.test(event.modVersion))
+        this.modVersion = event.modVersion
       this.started = true
       this.requestId = event.requestId
+      const capable = Array.isArray(event.features) && event.features.includes('pairing.v1')
+      const limit = event.maxControlBytes === undefined ? realtimeDefaults.maxControlBytes : event.maxControlBytes
+      const validLimit = Number.isSafeInteger(limit) && limit >= 512
+      if (
+        validLimit &&
+        this.registry?.deviceConfig &&
+        Array.isArray(event.features) &&
+        event.features.includes('config.push.v1')
+      ) {
+        this.configLimit = Math.min(limit, realtimeDefaults.maxControlBytes)
+        void this.registry.presence?.(this.identity.deviceId, { online: true, maxControlBytes: this.configLimit })
+      }
+      if (capable && this.registry?.createPairing && validLimit)
+        this.pairing = new PairingChannel(this, this.registry, limit)
+      if (capable && event.mode === 'pairing') {
+        this.pairingOnly = true
+        this.markReady()
+        return
+      }
       // persona/user hints from the device cannot change authenticated identity.
       void this.connectProvider().catch(() => this.fail('PROVIDER_UNAVAILABLE'))
       return
@@ -118,6 +158,11 @@ export class DeviceSession {
       this.event('session.pong', null, { sequence: event.sequence })
       return
     }
+    if (event.type === 'device.pairing.request') {
+      void this.pairing?.request(event, bytes)
+      return
+    }
+    if (this.pairingOnly) throw new Error('INVALID_MESSAGE')
     if (!Number.isInteger(event.turnId) || event.turnId < 1 || event.turnId > 0xffffffff)
       throw new Error('INVALID_TURN')
     if (event.type === 'input.begin') {
@@ -143,6 +188,7 @@ export class DeviceSession {
           firstAt: this.input.firstAt,
           abort: new AbortController(),
         }
+        this.history?.begin()
         this.provider.commitInput()
         this.provider.createResponse()
       } else if (!this.input.committed) {
@@ -156,7 +202,7 @@ export class DeviceSession {
   }
 
   audio(frame) {
-    if (!this.ready) throw new Error('NOT_READY')
+    if (!this.ready || this.pairingOnly) throw new Error('NOT_READY')
     const packet = decodeAudio(frame, 1, 1280)
     if (!this.input || packet.turnId !== this.input.id || packet.sequence !== this.input.sequence + 1)
       throw new Error('INVALID_SEQUENCE')
@@ -172,10 +218,74 @@ export class DeviceSession {
     this.provider.sendAudioChunk(Buffer.from(packet.pcm))
   }
 
+  markReady() {
+    this.ready = true
+    clearTimeout(this.handshakeTimer)
+    const features = []
+    if (this.pairing) features.push('pairing.v1')
+    if (this.configLimit) features.push('config.push.v1')
+    this.event('session.ready', null, {
+      requestId: this.requestId,
+      audio: audioFormat,
+      ...(features.length ? { features } : {}),
+    })
+    if (this.configLimit) void this.pollConfig()
+    else void this.pairing?.poll()
+  }
+
+  async pollConfig() {
+    if (this.closed) return
+    const generation = this.pairing?.generation
+    try {
+      const snapshot = await this.registry.deviceConfig(this.identity.deviceId)
+      // Use one consistent read for binding and settings. Don't race a new ticket.
+      if (
+        !this.closed &&
+        !this.pairing?.busy &&
+        generation === this.pairing?.generation &&
+        ['BOUND', 'UNBOUND', 'DISABLED'].includes(snapshot.status)
+      ) {
+        this.pairing?.observe(snapshot.status)
+        if (
+          snapshot.status !== 'DISABLED' &&
+          (snapshot.version > (this.sentVersion ?? -1) || snapshot.status !== this.sentStatus)
+        ) {
+          this.send(configPush(this.sessionId, snapshot, this.configLimit))
+          this.sentVersion = snapshot.version
+          this.sentStatus = snapshot.status
+        }
+      }
+    } catch {
+      if (!this.closed) this.log({ type: 'config_sync_failed' })
+    }
+    if (!this.closed) this.configTimer = setTimeout(() => this.pollConfig(), 2000 + Math.floor(Math.random() * 250))
+  }
+
   async connectProvider() {
+    let identity = this.identity
+    if (this.registry?.deviceConfig) {
+      try {
+        const snapshot = await this.registry.deviceConfig(identity.deviceId)
+        identity = providerIdentity(identity, snapshot)
+        if (
+          this.registry.chatMessages &&
+          snapshot.status === 'BOUND' &&
+          snapshot.config.chatHistory?.enabled !== false
+        ) {
+          const { bindingId } = snapshot
+          this.history = new TurnHistory(
+            (messages) =>
+              this.registry.chatMessages(identity.deviceId, { sessionId: this.sessionId, bindingId, messages }),
+            () => this.log({ type: 'chat_write_failed' }),
+          )
+        }
+      } catch {
+        this.log({ type: 'config_load_failed' })
+      }
+    }
     const started = performance.now()
     for (let attempt = 0; attempt <= this.maxRetries && !this.closed; attempt++) {
-      const provider = this.providerFactory(this.identity, (metrics) => {
+      const provider = this.providerFactory(identity, (metrics) => {
         if (!this.closed) this.log({ type: 'metrics', provider: metrics, server: { ...this.metrics } })
       })
       this.provider = provider
@@ -190,10 +300,8 @@ export class DeviceSession {
           provider.close()
           return
         }
-        this.ready = true
-        clearTimeout(this.handshakeTimer)
+        this.markReady()
         this.metrics.reconnect_latency = attempt ? performance.now() - started : null
-        this.event('session.ready', null, { requestId: this.requestId, audio: audioFormat })
         this.log({
           type: 'session_ready',
           model: provider.config.model,
@@ -213,7 +321,6 @@ export class DeviceSession {
           break
         this.log({
           type: 'provider_retry',
-          requestId: this.requestId,
           sessionId: this.sessionId,
           attempt: attempt + 1,
           nextAttempt: attempt + 2,
@@ -256,7 +363,6 @@ export class DeviceSession {
         connectingError(code)
         this.log({
           type: 'provider_failure',
-          requestId: this.requestId,
           sessionId: this.sessionId,
           turnId: this.response?.id ?? null,
           code: typeof code === 'string' && /^[A-Z][A-Z_]{1,63}$/.test(code) ? code : 'PROVIDER_UNAVAILABLE',
@@ -288,11 +394,23 @@ export class DeviceSession {
       }),
     )
     provider.on(
+      'input_committed',
+      safe(({ itemId }) => {
+        if (this.history?.active && !this.history.active.itemId) this.history.active.itemId = itemId
+      }),
+    )
+    for (const name of ['input_transcript_delta', 'input_transcript_done'])
+      provider.on(
+        name,
+        safe((event) => this.history?.transcript(event)),
+      )
+    provider.on(
       'speech_stopped',
-      safe(() => {
+      safe(({ itemId } = {}) => {
         if (!this.input || this.input.committed) return
         if (this.response) this.cancel()
         this.input.committed = true
+        this.history?.begin(itemId)
         this.response = {
           id: this.input.id,
           begun: false,
@@ -328,6 +446,7 @@ export class DeviceSession {
       'text_delta',
       safe(({ responseId, delta }) => {
         if (this.response?.providerId !== responseId) return
+        this.history?.reply(delta)
         for (let n = 0; n < delta.length; n += 400)
           this.event('response.text.delta', this.response.id, { delta: delta.slice(n, n + 400) })
       }),
@@ -375,9 +494,9 @@ export class DeviceSession {
   drained() {
     if (!this.response?.done || this.output.timer || this.output.bytes) return
     this.event('response.done', this.response.id)
+    this.history?.finish()
     this.log({
       type: 'stream_completed',
-      requestId: this.requestId,
       sessionId: this.sessionId,
       turnId: this.response.id,
       server: { ...this.metrics },
@@ -386,6 +505,7 @@ export class DeviceSession {
     this.response = null
   }
   cancel() {
+    if (this.history) this.history.active = undefined
     this.output.clear()
     this.response?.abort.abort()
     this.response = null
@@ -405,7 +525,6 @@ export class DeviceSession {
     this.log({
       type: 'error',
       code,
-      requestId: this.requestId,
       sessionId: this.sessionId,
       turnId: this.response?.id ?? null,
       queue: failureQueue,
@@ -415,6 +534,9 @@ export class DeviceSession {
   close(immediate = true) {
     if (this.closed) return
     this.closed = true
+    this.pairing?.close()
+    this.history?.close()
+    clearTimeout(this.configTimer)
     clearTimeout(this.handshakeTimer)
     clearTimeout(this.lifeTimer)
     clearTimeout(this.retryTimer)

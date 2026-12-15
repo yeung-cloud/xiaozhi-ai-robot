@@ -6,6 +6,7 @@ export class AudioOutput {
   constructor(AudioOut, { maxChunkBytes = 1920 } = {}) {
     if (!Number.isInteger(maxChunkBytes) || maxChunkBytes < 2 || maxChunkBytes > 4096 || maxChunkBytes % 2)
       fail('INVALID_AUDIO_CONFIG')
+    this.volume = 256
     this.AudioOut = AudioOut
     this.maxChunkBytes = maxChunkBytes
     this.generation = 0
@@ -14,6 +15,11 @@ export class AudioOutput {
     this.pending = null
     this.lastError = null
     this.completedChunks = 0
+  }
+
+  setVolume(percent) {
+    if (!Number.isInteger(percent) || percent < 0 || percent > 100) fail('INVALID_AUDIO_CONFIG')
+    this.volume = Math.round((percent * 256) / 100)
   }
 
   write(pcm, onDone) {
@@ -25,7 +31,7 @@ export class AudioOutput {
       if (!this.audio) {
         const AudioOut = this.AudioOut
         this.audio = new AudioOut({ streams: 1, sampleRate: 24000, numChannels: 1, bitsPerSample: 16 })
-        this.audio.enqueue(0, AudioOut.Volume, 256)
+        this.appliedVolume = undefined
         this.audio.callback = (id) => {
           if (id !== this.generation || !this.pending) return
           const callback = this.pending
@@ -34,6 +40,11 @@ export class AudioOutput {
           this.completedChunks++
           callback()
         }
+      }
+      // Coalesce changes at the next PCM boundary, never fill the native queue with volume commands.
+      if (this.appliedVolume !== this.volume) {
+        this.audio.enqueue(0, this.AudioOut.Volume, this.volume)
+        this.appliedVolume = this.volume
       }
       this.samples = new SharedArrayBuffer(pcm.byteLength)
       new Uint8Array(this.samples).set(new Uint8Array(pcm))
