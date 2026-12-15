@@ -156,3 +156,11 @@ V5 插入 sys_param 的 pairing.ttlSeconds。签发时以该参数行串行分�
   hardware/audio-output.js 的 AudioOut.Volume，调整在下一片 PCM 生效。
   宿主 face-state.ts、runtime-ui.ts 支持 setColor、setEmotion，未找到直接加载
   tech.stackchan.face 的公开运行时接口，M7 仅声明预设与颜色支持，不声明 face.json.v1。
+
+## M8 实施补充
+
+- 复用现有 asset、chat_message。V7 增设审核权限、索引及两条系统预设。设备仅复制表情参数，故不建立 device_asset 引用，删除资产不会破坏已保存版本。共用 platform/shared 编辑器直接调用 web/editor/face-assets.mjs。设备无运行时几何加载入口，详见 [API](API.md) 与 [v2 预研](ASSET_PIPELINE_SPIKE.md)。
+- 核对差异补充：上游转写可能晚于回复结束，原 provider 未在转写事件中透传 itemId。M8 补齐关联并限制等待。内部配置增加绑定历史序号，避免旧会话把文本写给新主人。网关默认 env，不改设备消息。管理员无聊天正文权限。
+- 回滚先停聊天写入，回退网关与静态资源。回退到 M7 API 前备份数据库，从 device_config.config_json 移除 chatHistory（M7 严格拒绝未知字段），保留偏好备份，恢复 M8 时先恢复偏好再开启写入。Flyway 使用升级前备份或兼容 V7 迁移的回滚包。
+- CoreS3 与真实上游 NOT_TESTED。手动扫码绑定后新建语音会话，核对文字、关闭保存、删除及换绑隔离。切换表情验证情绪和双色，检查音量、断网重连、解绑回到配对页、屏幕显示和长时间堆内存变化。
+- M8 验证通过。admin-api 的 `mvn -q -B verify` 47 项，MySQL 8.4 和 Redis 7.4 使用 Testcontainers。网关目录 `npm test` 77 项，firmware 的 `npm test` 404 + 161 + 77 项（含网关）。两端 `npm run build` 成功。Chrome 360px 模拟 API 验证了表情创建与应用、聊天查看与删除。

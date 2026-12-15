@@ -5,7 +5,7 @@ import 'vant/es/button/style'
 import { api, message } from './session'
 
 type Device = { deviceId: string; nickname?: string; model: string; online: boolean }
-const emit = defineEmits<{ bind: [], configure: [id: string] }>()
+const emit = defineEmits<{ bind: [], navigate: [path: string] }>()
 const list = ref<{ items: Device[]; total: number; page: number; size: number }>()
 const busy = ref(false)
 const error = ref('')
@@ -28,6 +28,7 @@ onMounted(() => load())
 </script>
 
 <template>
+  <button @click="emit('navigate','/faces')">我的表情库</button>
   <p v-if="busy" role="status">正在更新设备…</p>
   <p v-if="error" role="alert">{{ error }} <button @click="load()">刷新</button></p>
   <template v-if="list">
@@ -36,7 +37,11 @@ onMounted(() => load())
       <div class="row"><strong>{{ item.nickname || item.model }}</strong>{{ item.online ? '在线' : '离线' }}</div>
       <p>{{ item.deviceId }}</p>
       <div class="row">
-        <button :disabled="busy" @click="emit('configure', item.deviceId)">配置设备</button>
+        <button :disabled="busy" @click="emit('navigate','/devices/'+item.deviceId+'/config')">配置设备</button>
+        <button @click="emit('navigate','/devices/'+item.deviceId+'/faces')">表情库</button>
+        <button @click="emit('navigate','/devices/'+item.deviceId+'/chats')">聊天记录</button>
+      </div>
+      <div class="row">
         <button :disabled="busy" @click="load(1, item)">解除绑定</button>
       </div>
     </article>

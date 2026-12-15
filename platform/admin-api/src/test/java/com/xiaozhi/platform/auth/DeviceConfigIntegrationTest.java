@@ -103,12 +103,12 @@ class DeviceConfigIntegrationTest extends IntegrationTest {
                 .contentType("application/json").content("{\"online\":true,\"maxControlBytes\":512}"))
                 .andExpect(status().isOk());
         var prompt = section(snapshot,"persona");
-        prompt.put("prompt","智".repeat(70));
+        prompt.put("prompt","智".repeat(50));
         int extra = 512-json.writeValueAsBytes(snapshot).length;
         assertThat(extra).isPositive();
-        prompt.put("prompt","智".repeat(70)+"x".repeat(extra));
+        prompt.put("prompt","智".repeat(50)+"x".repeat(extra));
         save(owner,snapshot).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("CONFIG_TOO_LARGE"));
-        prompt.put("prompt","智".repeat(70)+"x".repeat(extra-1));
+        prompt.put("prompt","智".repeat(50)+"x".repeat(extra-1));
         save(owner,snapshot).andExpect(status().isOk());
     }
 
@@ -145,5 +145,120 @@ class DeviceConfigIntegrationTest extends IntegrationTest {
             assertThat(new int[]{first.get(10,TimeUnit.SECONDS),second.get(10,TimeUnit.SECONDS)})
                     .containsExactlyInAnyOrder(200,409);
         }
+    }
+
+    private ObjectNode face() throws Exception {
+        return (ObjectNode)json.readTree(getClass().getResourceAsStream("/face.json"));
+    }
+
+    private static final String LIB = "/api/app/assets/faces";
+    private static final String ADMIN = "/api/admin/assets/faces";
+
+    private ResultActions send(String url, String token, Object value) throws Exception {
+        return mvc.perform(post(url).header("Authorization",token).contentType("application/json")
+                .content(json.writeValueAsBytes(value)));
+    }
+
+    @Test
+    void schemaRejectsExtraKeysInvalidEyesMouthAndOversizedRawJson() throws Exception {
+        for (var entry : java.util.Map.of("/canvas","left","/shape/eyes/left","x",
+                "/shape/eyes/right","r","/shape/mouth","minHeight").entrySet()) {
+            var invalid = face();
+            ((ObjectNode)invalid.at(entry.getKey())).put(entry.getValue(),entry.getValue().equals("x") ? 1 : 180);
+            send(LIB,owner,invalid).andExpect(status().isBadRequest());
+        }
+        var invalid = face();
+        ((ObjectNode)invalid.at("/shape/eyes/left")).put("width",8);
+        send(LIB,owner,invalid).andExpect(status().isBadRequest());
+        send(LIB,owner,face().put("version",2)).andExpect(status().isBadRequest());
+        send(LIB,owner,face().put("emotion","unknown")).andExpect(status().isBadRequest());
+        mvc.perform(post(LIB).header("Authorization",owner).contentType("application/json")
+                .content(" ".repeat(4096)+face())).andExpect(status().isPayloadTooLarge());
+    }
+
+    @Test
+    void privateAssetsReviewAndVersionedApplication() throws Exception {
+        var admin = "Bearer "+adminToken();
+        var item = body(send(LIB,owner,face()).andExpect(status().isOk()));
+        long id = item.get("id").asLong();
+        var apply = path.replace("/config","/face");
+        var request = java.util.Map.of("version",0,"assetId",id);
+        mvc.perform(get(LIB).header("Authorization",other)).andExpect(jsonPath("$.items[?(@.id == "+id+")]").isEmpty());
+        mvc.perform(delete(LIB+"/"+id).header("Authorization",other)).andExpect(status().isNotFound());
+        mvc.perform(put(LIB+"/"+id).header("Authorization",other).contentType("application/json").content(face().toString()))
+                .andExpect(status().isNotFound());
+        send(apply,other,request).andExpect(status().isNotFound());
+        send(apply,owner,request).andExpect(status().isOk()).andExpect(jsonPath("$.config.face.preset").value("DOUBTFUL"))
+                .andExpect(jsonPath("$.version").value(1));
+        send(apply,owner,request).andExpect(status().isConflict());
+        var review = java.util.Map.of("sha256",item.get("sha256").asText(),"status","REJECTED");
+        send(ADMIN+"/"+id+"/review",admin,review).andExpect(status().isOk());
+        send(apply,owner,request).andExpect(status().isNotFound());
+        mvc.perform(put(LIB+"/"+id).header("Authorization",owner).contentType("application/json")
+                .content(face().put("name","改名").toString())).andExpect(jsonPath("$.status").value("PENDING"));
+        send(ADMIN+"/"+id+"/review",admin,review).andExpect(status().isConflict());
+        mvc.perform(delete(LIB+"/"+id).header("Authorization",owner)).andExpect(status().isOk());
+    }
+
+    @Test
+    void systemAssetsAreReadOnlyAndApplyRespectsControlLimit() throws Exception {
+        String admin = "Bearer "+adminToken();
+        long id = body(send(ADMIN,admin,face()).andExpect(status().isOk())).get("id").asLong();
+        mvc.perform(delete(LIB+"/"+id).header("Authorization",owner)).andExpect(status().isNotFound());
+        mvc.perform(post(internal+"/presence").header("Authorization",SERVICE)
+                .contentType("application/json").content("{\"online\":true,\"maxControlBytes\":512}")).andExpect(status().isOk());
+        section(snapshot,"persona").put("prompt","a".repeat(511-json.writeValueAsBytes(snapshot).length));
+        save(owner,snapshot).andExpect(status().isOk());
+        send(path.replace("/config","/face"),owner,java.util.Map.of("version",1,"assetId",id))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("CONFIG_TOO_LARGE"));
+        mvc.perform(delete(ADMIN+"/"+id).header("Authorization",admin)).andExpect(status().isOk());
+    }
+
+    private ObjectNode batch() {
+        var batch = json.createObjectNode().put("sessionId","s");
+        var messages = batch.putArray("messages");
+        for (String role : new String[]{"USER","ASSISTANT"})
+            messages.addObject().put("role",role).put("content","private "+role).put("at",java.time.Instant.now().toString());
+        return batch;
+    }
+
+    @Test
+    void chatPaginationAuthAndPhysicalDeletion() throws Exception {
+        String chats = path.replace("/config","/chats");
+        String write = internal+"/chat-messages";
+        send(write,owner,batch()).andExpect(status().isUnauthorized());
+        send(write,SERVICE,batch()).andExpect(status().isOk());
+        mvc.perform(get(chats).header("Authorization","Bearer "+adminToken())).andExpect(status().isForbidden());
+        mvc.perform(get(chats).header("Authorization",other)).andExpect(status().isNotFound());
+        mvc.perform(delete(chats).header("Authorization",other)).andExpect(status().isNotFound());
+        var first = body(mvc.perform(get(chats+"?size=1").header("Authorization",owner))
+                .andExpect(jsonPath("$.items[0].content").value("private ASSISTANT")));
+        long id = first.get("nextCursor").asLong();
+        mvc.perform(get(chats+"?cursor="+id).header("Authorization",owner))
+                .andExpect(jsonPath("$.items[0].role").value("USER")).andExpect(jsonPath("$.nextCursor").isEmpty());
+        mvc.perform(delete(chats+"/"+id).header("Authorization",other)).andExpect(status().isNotFound());
+        mvc.perform(delete(chats+"/"+id).header("Authorization",owner)).andExpect(status().isOk());
+        mvc.perform(delete(chats+"/"+id).header("Authorization",owner)).andExpect(status().isNotFound());
+        mvc.perform(delete(chats).header("Authorization",owner)).andExpect(status().isOk());
+        mvc.perform(get(chats).header("Authorization",owner)).andExpect(jsonPath("$.items").isEmpty());
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM chat_message WHERE id=?",Integer.class,id)).isZero();
+    }
+
+    @Test
+    void disabledUnboundAndStaleBindingAreDiscarded() throws Exception {
+        String write = internal+"/chat-messages";
+        send(write,SERVICE,batch().put("bindingId",555)).andExpect(status().isOk());
+        section(snapshot,"chatHistory").put("enabled","false");
+        save(owner,snapshot).andExpect(status().isBadRequest());
+        section(snapshot,"chatHistory").put("enabled",false);
+        save(owner,snapshot).andExpect(status().isOk());
+        ((ObjectNode)snapshot.get("config")).remove("chatHistory");
+        save(owner,snapshot.put("version",1)).andExpect(jsonPath("$.config.chatHistory.enabled").value(false));
+        send(write,SERVICE,batch()).andExpect(status().isOk());
+        mvc.perform(delete(path.replace("/config","/binding")).header("Authorization",owner)).andExpect(status().isOk());
+        send(write,SERVICE,batch()).andExpect(status().isOk());
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM chat_message c JOIN device d ON c.device_id=d.id WHERE d.device_id=?
+                """,Integer.class,internal.substring(internal.lastIndexOf('/')+1))).isZero();
     }
 }

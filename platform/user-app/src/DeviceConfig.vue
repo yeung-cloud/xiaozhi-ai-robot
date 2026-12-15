@@ -7,6 +7,7 @@ import { api, message } from './session'
 type Snapshot = {
   version: number
   config: {
+    chatHistory: { enabled: boolean }
     nickname: string
     persona: { name: string; language: string; prompt: string; greeting: string }
     voice: { provider: string; voiceId: string }
@@ -14,10 +15,7 @@ type Snapshot = {
     face: { preset: string; colors: { primary: string; secondary: string } }
   }
 }
-const presets = {
-  NEUTRAL: '平静', HAPPY: '开心', ANGRY: '生气', SAD: '难过',
-  SLEEPY: '困倦', DOUBTFUL: '疑惑', COLD: '寒冷', HOT: '炎热',
-}
+import { emotions as presets } from '../../shared/face'
 const props = defineProps<{ deviceId: string }>()
 const path = '/devices/' + encodeURIComponent(props.deviceId) + '/config'
 const snapshot = ref<Snapshot>()
@@ -73,6 +71,11 @@ onMounted(() => sync(false))
       <p>角色和音色在下次语音会话生效。提示词只在服务器使用。</p>
     </fieldset>
     <fieldset class="panel" :disabled="busy">
+      <h2>聊天记录</h2>
+      <label class="row">保存文字转写<input type="checkbox" v-model="config.chatHistory.enabled" /></label>
+      <p>关闭后停止保存，已有记录可在聊天记录页删除。重新开启后请新建语音会话。</p>
+    </fieldset>
+    <fieldset class="panel" :disabled="busy">
       <h2>音量与表情</h2>
       <label>对话音量 · {{ config.audio.volume }}%
         <input v-model.number="config.audio.volume" type="range" min="0" max="100" step="1" />
@@ -104,6 +107,7 @@ input, textarea, select { display: block; width: 100%; box-sizing: border-box; m
   border: 1px solid #bddbd6; border-radius: 10px; padding: 11px; background: white;
   font: inherit; font-size: 16px; color: inherit; accent-color: #087966; }
 input:focus, textarea:focus, select:focus { outline: 2px solid #087966; }
+input[type=checkbox] { width: 22px; height: 22px; }
 input[type=color] { padding: 4px; height: 44px; }
 input[type=range] { padding: 0; height: 32px; margin-inline: 0; }
 p { font-size: 14px; margin-bottom: 0; }

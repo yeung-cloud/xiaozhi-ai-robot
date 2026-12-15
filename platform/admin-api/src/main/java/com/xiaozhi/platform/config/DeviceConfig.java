@@ -8,7 +8,12 @@ record DeviceConfig(
         @NotNull @Valid Persona persona,
         @NotNull @Valid Voice voice,
         @NotNull @Valid Audio audio,
-        @NotNull @Valid Face face) {
+        @NotNull @Valid Face face,
+        @Valid ChatHistory chatHistory) {
+    record ChatHistory(@NotNull Boolean enabled) {}
+    DeviceConfig {
+        if (chatHistory == null) chatHistory = new ChatHistory(true);
+    }
     record Persona(@NotBlank @Size(max=32) String name,
                    @NotNull @Size(max=1024) String prompt,
                    @NotNull @Pattern(regexp="zh-CN|en-US|ja-JP") String language,
@@ -22,5 +27,5 @@ record DeviceConfig(
                   @NotNull @Pattern(regexp="#[0-9a-fA-F]{6}") String secondary) {}
 
     static final DeviceConfig DEFAULT = new DeviceConfig("", new Persona("小智", "", "zh-CN", ""),
-            new Voice("apiyi", ""), new Audio(50), new Face("NEUTRAL", new Colors("#ffffff", "#000000")));
+            new Voice("apiyi", ""), new Audio(50), new Face("NEUTRAL", new Colors("#ffffff", "#000000")), new ChatHistory(true));
 }

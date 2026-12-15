@@ -25,5 +25,9 @@ async function logout() {
       <button class="link" @click="logout">退出登录</button>
     </div>
   </header>
+  <nav class="layout row" v-if="session.admin">
+    <RouterLink to="/devices">设备</RouterLink>
+    <RouterLink v-if="session.can('face:manage')" to="/faces">表情预设</RouterLink>
+  </nav>
   <RouterView />
 </template>

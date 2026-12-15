@@ -79,3 +79,14 @@ nickname 最多 64 字符，角色名非空且最多 32，提示词最多 1024�
 不改动昵称、版本、配置或审计。成功写入 CONFIG_UPDATE 审计，不记录内容。
 绑定解除时清除昵称和配置，版本继续递增。推送与生效时间见
 [协议说明](DEVICE_PROTOCOL_EXT.md#m7-配置同步)。
+
+## M8 表情与聊天
+
+以下路径分别挂在 /api/app 和 /api/admin，沿用各自 JWT。
+
+- GET /assets/faces?page=1&size=20 返回 items 和 more，size 上限 100。用户可见个人和已发布系统预设。管理员需 face:manage，可查看预设与待审、已审核资产。POST /assets/faces 和 PUT /assets/faces/{id} 直接发送 application/json 的 v1 对象，原始请求体上限 4096 字节，结构见 [Schema](../../platform/admin-api/src/main/resources/face-v1.schema.json)。DELETE /assets/faces/{id} 删除资产。管理端增改删仅限系统预设。
+- 管理端 POST /assets/faces/{id}/review 传 status（APPROVED 或 REJECTED）与列表项 sha256，内容改变返回 409。个人作品允许待审自用，拒绝后禁止再次应用，编辑后重审。审核通过也仅本人可见。
+- 用户 POST /devices/{deviceId}/face 传 assetId、当前 version。返回新版配置快照。仅复制 emotion 到 face.preset 和两种颜色。已保存配置独立于原资产，编辑、删除、拒绝不追溯修改设备。沿用 M7 完整快照与推送均严格小于 maxControlBytes 的约束。
+- 设备配置新增 chatHistory.enabled，默认 true，旧客户端省略则保留原选择。关闭后平台立即丢弃新写入，既有记录保留。重新开启后新建语音会话。用户 GET /devices/{deviceId}/chats?size=30&cursor=... 按 id 倒序，size 1–100，第一页省略 cursor，nextCursor 为空表示末页。DELETE 同路径清空或追加 /{messageId} 删除单条，物理删除，仅限当前所有者自己的记录。解绑后无法查询，建议解绑前按需清空。无管理端正文接口。
+- 内网 POST /internal/devices/{deviceId}/chat-messages 使用独立服务令牌，传 sessionId、bindingId 和 messages（1–2 条，每条含 USER 或 ASSISTANT 的 role、content 和 ISO 8601 的 at）。bindingId 取语音连接初始内部配置的绑定历史序号，兼容省略。平台锁设备复查绑定序号、状态与开关，过期或未绑定静默丢弃。无音频字段落库。
+- 网关只在 platform 模式、已绑定且允许存储的会话收集文本。每角色最多 16384 个 UTF-16 单元。完成轮次按上游 itemId 等待迟到转写最多 1.5 秒，缺失时仅写现有文本。最多缓存 4 个待补全轮次、4 个在途请求，超载丢弃，2 秒超时，不重试，日志仅记录固定错误码。取消的未完成轮次不归档。

@@ -22,11 +22,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class DeviceConfigService {
     record Snapshot(@NotNull @PositiveOrZero Long version, @Valid @NotNull DeviceConfig config) {}
-    record GatewayConfig(long version, DeviceConfig config, String status) {}
-    private record Device(long id, long version, int limit, String status, String json) {}
+    record GatewayConfig(long version, DeviceConfig config, String status, long bindingId) {}
+    private record Device(long id, long version, int limit, String status, String json, Long owner, long bindingId) {}
 
     private final JdbcTemplate db;
     private final Audit audit;
+    private final FaceLibrary faces;
     private final ObjectMapper json;
     private final Validator validator;
     private final List<String> voices;
@@ -35,10 +36,11 @@ class DeviceConfigService {
         return voices;
     }
 
-    DeviceConfigService(JdbcTemplate db, Audit audit, ObjectMapper mapper, Validator validator,
+    DeviceConfigService(JdbcTemplate db, Audit audit, FaceLibrary faces, ObjectMapper mapper, Validator validator,
                         @Value("${DEVICE_VOICES:Tina}") List<String> voices) {
         this.db = db;
         this.audit = audit;
+        this.faces = faces;
         this.validator = validator;
         this.voices = List.copyOf(voices);
         if (voices.stream().anyMatch(v -> !v.matches("[A-Za-z][A-Za-z0-9_-]{0,63}")))
@@ -53,14 +55,15 @@ class DeviceConfigService {
 
     private Device find(String deviceId, Long user, boolean lock) {
         String sql = """
-                SELECT d.id,d.config_version,d.max_control_bytes,d.status,c.config_json
+                SELECT d.id,d.config_version,d.max_control_bytes,d.status,c.config_json,d.owner_user_id,
+                    (SELECT MAX(h.id) FROM device_binding_history h WHERE h.device_id=d.id)
                 FROM device d LEFT JOIN device_config c ON c.device_id=d.id AND c.version=d.config_version
                 WHERE d.device_id=?
                 """;
         if (user != null) sql += " AND d.owner_user_id=? AND d.status='BOUND'";
         if (lock) sql += " FOR UPDATE";
         return db.query(sql, (rs,i) -> new Device(rs.getLong(1),rs.getLong(2),rs.getInt(3),
-                rs.getString(4),rs.getString(5)), user == null ? new Object[]{deviceId} : new Object[]{deviceId,user})
+                rs.getString(4),rs.getString(5),rs.getObject(6,Long.class),rs.getLong(7)), user == null ? new Object[]{deviceId} : new Object[]{deviceId,user})
                 .stream().findFirst().orElseThrow(() -> new ApiException(404,"DEVICE_NOT_FOUND","设备不存在"));
     }
 
@@ -80,7 +83,13 @@ class DeviceConfigService {
 
     GatewayConfig gateway(String deviceId) {
         var device = find(deviceId, null, false);
-        return new GatewayConfig(device.version(), read(device), device.status());
+        return new GatewayConfig(device.version(), read(device), device.status(), device.bindingId());
+    }
+
+    Long historyOwner(String deviceId, Long bindingId) {
+        var device = find(deviceId,null,true);
+        if (!"BOUND".equals(device.status()) || (bindingId != null && bindingId != device.bindingId())) return null;
+        return read(device).chatHistory().enabled() ? device.owner() : null;
     }
 
     private Snapshot validate(JsonNode body) {
@@ -111,7 +120,27 @@ class DeviceConfigService {
     @Transactional
     public Snapshot save(String deviceId, long user, JsonNode body, String ip) {
         Device device = find(deviceId, user, true);
-        Snapshot input = validate(body);
+        // Older clients omit this field. Never silently re-enable an opted-out device.
+        if (body.path("config") instanceof com.fasterxml.jackson.databind.node.ObjectNode config) {
+            if (!config.has("chatHistory")) config.set("chatHistory",json.valueToTree(read(device).chatHistory()));
+            if (!config.at("/chatHistory/enabled").isBoolean()) throw invalid();
+        }
+        return persist(device,user,validate(body),ip);
+    }
+
+    @Transactional
+    public Snapshot apply(String deviceId, long user, long assetId, long version, String ip) {
+        var device = find(deviceId,user,true);
+        var current = read(device);
+        var asset = faces.applicable(assetId,user).content();
+        var colors = json.convertValue(asset.get("colors"),DeviceConfig.Colors.class);
+        var face = new DeviceConfig.Face(asset.get("emotion").asText(),colors);
+        var config = new DeviceConfig(current.nickname(),current.persona(),current.voice(),current.audio(),
+                face,current.chatHistory());
+        return persist(device,user,new Snapshot(version,config),ip);
+    }
+
+    private Snapshot persist(Device device, long user, Snapshot input, String ip) {
         if (input.version() != device.version())
             throw new ApiException(409,"CONFIG_CONFLICT","配置已更新，请重新加载后编辑");
         var config = input.config();

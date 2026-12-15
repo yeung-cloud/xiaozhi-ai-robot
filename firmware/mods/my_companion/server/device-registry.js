@@ -45,6 +45,11 @@ export class PlatformDeviceRegistry {
     return (await this.request(deviceId, 'config')).json()
   }
 
+  async chatMessages(deviceId, batch) {
+    const response = await this.request(deviceId, 'chat-messages', batch)
+    await response.body?.cancel()
+  }
+
   async createPairing(deviceId) {
     return (await this.request(deviceId, 'pairing-sessions', {})).json()
   }

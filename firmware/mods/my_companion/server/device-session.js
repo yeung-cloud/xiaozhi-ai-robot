@@ -6,6 +6,8 @@ import { OutputStream } from './output-stream.js'
 import { PairingChannel } from './pairing-channel.js'
 import { configPush, providerIdentity } from './session-config.js'
 
+import { TurnHistory } from './turn-history.js'
+
 export class DeviceSession {
   credentialTimer
   refreshTimer
@@ -186,6 +188,7 @@ export class DeviceSession {
           firstAt: this.input.firstAt,
           abort: new AbortController(),
         }
+        this.history?.begin()
         this.provider.commitInput()
         this.provider.createResponse()
       } else if (!this.input.committed) {
@@ -264,6 +267,18 @@ export class DeviceSession {
       try {
         const snapshot = await this.registry.deviceConfig(identity.deviceId)
         identity = providerIdentity(identity, snapshot)
+        if (
+          this.registry.chatMessages &&
+          snapshot.status === 'BOUND' &&
+          snapshot.config.chatHistory?.enabled !== false
+        ) {
+          const { bindingId } = snapshot
+          this.history = new TurnHistory(
+            (messages) =>
+              this.registry.chatMessages(identity.deviceId, { sessionId: this.sessionId, bindingId, messages }),
+            () => this.log({ type: 'chat_write_failed' }),
+          )
+        }
       } catch {
         this.log({ type: 'config_load_failed' })
       }
@@ -381,11 +396,23 @@ export class DeviceSession {
       }),
     )
     provider.on(
+      'input_committed',
+      safe(({ itemId }) => {
+        if (this.history?.active && !this.history.active.itemId) this.history.active.itemId = itemId
+      }),
+    )
+    for (const name of ['input_transcript_delta', 'input_transcript_done'])
+      provider.on(
+        name,
+        safe((event) => this.history?.transcript(event)),
+      )
+    provider.on(
       'speech_stopped',
-      safe(() => {
+      safe(({ itemId } = {}) => {
         if (!this.input || this.input.committed) return
         if (this.response) this.cancel()
         this.input.committed = true
+        this.history?.begin(itemId)
         this.response = {
           id: this.input.id,
           begun: false,
@@ -421,6 +448,7 @@ export class DeviceSession {
       'text_delta',
       safe(({ responseId, delta }) => {
         if (this.response?.providerId !== responseId) return
+        this.history?.reply(delta)
         for (let n = 0; n < delta.length; n += 400)
           this.event('response.text.delta', this.response.id, { delta: delta.slice(n, n + 400) })
       }),
@@ -468,6 +496,7 @@ export class DeviceSession {
   drained() {
     if (!this.response?.done || this.output.timer || this.output.bytes) return
     this.event('response.done', this.response.id)
+    this.history?.finish()
     this.log({
       type: 'stream_completed',
       requestId: this.requestId,
@@ -479,6 +508,7 @@ export class DeviceSession {
     this.response = null
   }
   cancel() {
+    if (this.history) this.history.active = undefined
     this.output.clear()
     this.response?.abort.abort()
     this.response = null
@@ -509,6 +539,7 @@ export class DeviceSession {
     if (this.closed) return
     this.closed = true
     this.pairing?.close()
+    this.history?.close()
     clearTimeout(this.configTimer)
     clearTimeout(this.handshakeTimer)
     clearTimeout(this.lifeTimer)

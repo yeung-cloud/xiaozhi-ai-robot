@@ -1,0 +1,184 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "kind",
+    "name",
+    "emotion",
+    "colors",
+    "mouth",
+    "canvas",
+    "shape"
+  ],
+  "properties": {
+    "format": {
+      "const": "tech.stackchan.face"
+    },
+    "version": {
+      "const": 1
+    },
+    "kind": {
+      "const": "shape"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "emotion": {
+      "enum": [
+        "NEUTRAL",
+        "HAPPY",
+        "ANGRY",
+        "SAD",
+        "SLEEPY",
+        "DOUBTFUL",
+        "COLD",
+        "HOT"
+      ]
+    },
+    "colors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "primary",
+        "secondary"
+      ],
+      "properties": {
+        "primary": {
+          "$ref": "#/definitions/color"
+        },
+        "secondary": {
+          "$ref": "#/definitions/color"
+        }
+      }
+    },
+    "mouth": { "type": "number", "minimum": 0, "maximum": 1 },
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "left",
+        "top",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "left": { "type": "number", "minimum": 0, "maximum": 280 },
+        "top": { "type": "number", "minimum": 0, "maximum": 200 },
+        "width": { "type": "number", "minimum": 40, "maximum": 320 },
+        "height": { "type": "number", "minimum": 40, "maximum": 240 }
+      }
+    },
+    "shape": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eyes",
+        "mouth"
+      ],
+      "properties": {
+        "eyes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "left",
+            "right"
+          ],
+          "properties": {
+            "left": {
+              "$ref": "#/definitions/eye"
+            },
+            "right": {
+              "$ref": "#/definitions/eye"
+            }
+          }
+        },
+        "mouth": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "minWidth",
+            "maxWidth",
+            "minHeight",
+            "maxHeight"
+          ],
+          "properties": {
+            "visible": {
+              "type": "boolean"
+            },
+            "x": { "type": "number", "minimum": 0, "maximum": 320 },
+            "y": { "type": "number", "minimum": 0, "maximum": 240 },
+            "minWidth": { "type": "number", "minimum": 1, "maximum": 320 },
+            "maxWidth": { "type": "number", "minimum": 1, "maximum": 320 },
+            "minHeight": { "type": "number", "minimum": 1, "maximum": 240 },
+            "maxHeight": { "type": "number", "minimum": 1, "maximum": 240 }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "color": {
+      "type": "string",
+      "pattern": "^#[a-fA-F0-9]{6}$",
+      "maxLength": 7
+    },
+    "eye": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "eyelidWidth",
+            "eyelidHeight",
+            "radius"
+          ],
+          "properties": {
+            "x": { "type": "number", "minimum": 0, "maximum": 320 },
+            "y": { "type": "number", "minimum": 0, "maximum": 240 },
+            "eyelidWidth": { "type": "number", "minimum": 4, "maximum": 120 },
+            "eyelidHeight": { "type": "number", "minimum": 4, "maximum": 120 },
+            "shape": {
+              "const": "circle"
+            },
+            "radius": { "type": "number", "minimum": 2, "maximum": 40 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "eyelidWidth",
+            "eyelidHeight",
+            "shape",
+            "width",
+            "height",
+            "r"
+          ],
+          "properties": {
+            "x": { "type": "number", "minimum": 0, "maximum": 320 },
+            "y": { "type": "number", "minimum": 0, "maximum": 240 },
+            "eyelidWidth": { "type": "number", "minimum": 4, "maximum": 120 },
+            "eyelidHeight": { "type": "number", "minimum": 4, "maximum": 120 },
+            "shape": {
+              "const": "roundRect"
+            },
+            "width": { "type": "number", "minimum": 4, "maximum": 120 },
+            "height": { "type": "number", "minimum": 4, "maximum": 120 },
+            "r": { "type": "number", "minimum": 0, "maximum": 60 }
+          }
+        }
+      ]
+    }
+  }
+}

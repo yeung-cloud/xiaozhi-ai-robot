@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { onUnmounted, ref } from 'vue'
+import Chats from './Chats.vue'
+import FaceLibrary from '../../shared/FaceLibrary.vue'
 import Login from './Login.vue'
 import Bind from './Bind.vue'
 import Devices from './Devices.vue'
 import DeviceConfig from './DeviceConfig.vue'
 import { api, message, tokens, type Tokens } from './session'
 
+const view = ref('')
 const bind = ref(false)
 const deviceId = ref<string>()
 const proof = ref<string>()
@@ -13,7 +16,9 @@ const error = ref('')
 
 function readLocation() {
   bind.value = location.pathname === '/bind'
-  deviceId.value = /^\/devices\/([A-Za-z0-9_-]{1,64})\/config$/.exec(location.pathname)?.[1]
+  const route = /^\/devices\/([A-Za-z0-9_-]{1,64})\/(config|faces|chats)$/.exec(location.pathname)
+  deviceId.value = route?.[1]
+  view.value = route?.[2] ?? location.pathname
   const params = new URLSearchParams(location.search)
   proof.value = bind.value ? params.get('t') ?? undefined : undefined
   if (bind.value && params.has('t')) history.replaceState(null, '', '/bind')
@@ -52,14 +57,16 @@ onUnmounted(() => window.removeEventListener('popstate', readLocation))
     <Login v-if="!tokens" :pairing-token="proof" @login="login" />
     <template v-else>
       <header>
-        <button v-if="bind || deviceId" @click="navigate('/')">‹ 我的设备</button>
+        <button v-if="bind || deviceId || view === '/faces'" @click="navigate('/')">‹ 我的设备</button>
         <strong v-else>我的小智</strong>
         <button @click="logout">退出登录</button>
       </header>
       <p v-if="error" role="alert">{{ error }}</p>
       <Bind v-if="bind" :token="proof" @done="navigate('/')" @clear="proof = undefined" />
+      <FaceLibrary v-else-if="view === 'faces' || view === '/faces'" :api="api" :device-id="deviceId" />
+      <Chats v-else-if="deviceId && view === 'chats'" :key="deviceId" :device-id="deviceId" />
       <DeviceConfig v-else-if="deviceId" :key="deviceId" :device-id="deviceId" />
-      <Devices v-else @bind="navigate('/bind')" @configure="id => navigate('/devices/' + id + '/config')" />
+      <Devices v-else @bind="navigate('/bind')" @navigate="navigate" />
     </template>
   </main>
 </template>
