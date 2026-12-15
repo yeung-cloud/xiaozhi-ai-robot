@@ -26,7 +26,7 @@ async function run(action: () => Promise<void>) {
   busy.value = true
   error.value = notice.value = ''
   try { await action() }
-  catch (e) { error.value = e instanceof Error && !(e instanceof TypeError) ? e.message : '请求失败，请重试' }
+  catch (e) { window.scrollTo(0,0); error.value = e instanceof Error && !(e instanceof TypeError) ? e.message : '请求失败，请重试' }
   finally { busy.value = false }
 }
 async function load(n = 1) {
@@ -66,6 +66,7 @@ function apply(item: Asset) {
     const base = '/devices/'+props.deviceId
     const { version } = await props.api<{version:number}>(base+'/config')
     await props.api(base+'/face','POST',{version,assetId:item.id})
+    window.scrollTo(0,0)
     notice.value = '已将「' + item.content.name + '」的情绪和配色应用到 ' + props.deviceId
   })
 }
@@ -108,6 +109,7 @@ onMounted(() => run(() => load()))
       </details>
       <button class="primary" :disabled="busy" type="submit">保存表情</button>
     </form>
+    <p role="status" v-else-if="busy && !rows">正在加载表情…</p>
     <template v-else-if="rows">
       <p v-if="!rows.items.length">还没有表情，可以创建第一个表情。</p>
       <div class="gallery">

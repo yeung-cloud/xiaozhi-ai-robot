@@ -140,6 +140,14 @@ class DeviceConfigService {
         return persist(device,user,new Snapshot(version,config),ip);
     }
 
+    @Transactional
+    public Snapshot rename(String deviceId, long user, long version, String nickname, String ip) {
+        var device = find(deviceId,user,true);
+        var c = read(device);
+        var config = new DeviceConfig(nickname,c.persona(),c.voice(),c.audio(),c.face(),c.chatHistory());
+        return persist(device,user,new Snapshot(version,config),ip);
+    }
+
     private Snapshot persist(Device device, long user, Snapshot input, String ip) {
         if (input.version() != device.version())
             throw new ApiException(409,"CONFIG_CONFLICT","配置已更新，请重新加载后编辑");

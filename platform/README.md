@@ -122,3 +122,8 @@ M4/M5 的 platform 网关模式、独立令牌、租约和故障策略见
 [网关说明](../docs/platform/ARCHITECTURE.md)。启用配对还需 APP_DOMAIN 和独立的
 PAIRING_SECRET，详见 [配对部署与验证](../docs/platform/PAIRING.md) 及
 [实时协议扩展](../docs/platform/DEVICE_PROTOCOL_EXT.md)。未切换的网关继续使用 env。
+
+## 管理台和 H5
+
+使用 `docker compose --profile web up -d --build --wait` 一并运行两个前端。
+配置、反代、微信回调、验证与回滚见 [部署说明](../docs/admin-platform.md)。

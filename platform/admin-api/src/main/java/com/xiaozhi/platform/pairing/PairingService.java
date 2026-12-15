@@ -170,9 +170,11 @@ class PairingService {
     }
 
     @Transactional
-    public void forceUnbind(long id, long admin, String ip) {
+    public void forceUnbind(long id, Long ownerId, long admin, String ip) {
         Device device = lock(id);
         if (device.owner() == null) throw new ApiException(409, "DEVICE_UNBOUND", "设备尚未绑定");
+        if (ownerId != null && !ownerId.equals(device.owner()))
+            throw new ApiException(409,"OWNER_CHANGED","绑定关系已变更，请刷新后重试");
         release(device, "FORCE_UNBIND", "ADMIN", admin, ip);
     }
 
@@ -197,6 +199,18 @@ class PairingService {
     BindingStatus status(String deviceId) {
         return db.query("SELECT status FROM device WHERE device_id=?", (rs,i) -> new BindingStatus(rs.getString(1)), deviceId)
                 .stream().findFirst().orElseThrow(this::missing);
+    }
+
+    record Detail(String deviceId, String model, String nickname, boolean online, String status,
+                  String modVersion, String firmwareVersion, java.time.Instant lastSeenAt, long version) {}
+
+    Detail detail(String deviceId, long user) {
+        return db.query("""
+                SELECT device_id,model,nickname,online_until>NOW(3),status,mod_version,firmware_version,last_seen_at,config_version
+                FROM device WHERE device_id=? AND owner_user_id=?
+                """,(rs,i) -> new Detail(rs.getString(1),rs.getString(2),rs.getString(3),rs.getBoolean(4),
+                rs.getString(5),rs.getString(6),rs.getString(7),rs.getTimestamp(8)==null ? null : rs.getTimestamp(8).toInstant(),
+                rs.getLong(9)),deviceId,user).stream().findFirst().orElseThrow(this::missing);
     }
 
     @Transactional(readOnly=true)

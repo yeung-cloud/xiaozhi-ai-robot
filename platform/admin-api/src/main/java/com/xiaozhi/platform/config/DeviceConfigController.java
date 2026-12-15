@@ -5,7 +5,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.constraints.Pattern;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 import java.security.Principal;
 import java.util.List;
 import org.springframework.web.bind.annotation.*;
@@ -39,6 +40,15 @@ class DeviceConfigController {
             @RequestBody JsonNode body,
             HttpServletRequest request) {
         return service.save(deviceId, Long.parseLong(principal.getName()), body, request.getRemoteAddr());
+    }
+
+    record Rename(@NotNull @PositiveOrZero Long version, @NotNull @Size(max=64) String nickname) {}
+
+    @PatchMapping("/api/app/devices/{deviceId}")
+    @SecurityRequirement(name="bearer")
+    public DeviceConfigService.Snapshot rename(@PathVariable @Pattern(regexp=ID) String deviceId, Principal principal,
+            @RequestBody @Valid Rename input, HttpServletRequest request) {
+        return service.rename(deviceId,Long.parseLong(principal.getName()),input.version(),input.nickname(),request.getRemoteAddr());
     }
 
     @GetMapping("/internal/devices/{deviceId}/config")

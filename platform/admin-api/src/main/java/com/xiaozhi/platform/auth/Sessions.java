@@ -41,7 +41,11 @@ class Sessions {
 
     @Transactional
     public Tokens start(Realm realm, long actor) {
-        if (!active(realm, actor)) throw ApiException.unauthorized();
+        // Serialize APP session creation with bans so an unban never revives a pre-ban token.
+        if (realm == Realm.APP) {
+            if (db.queryForList("SELECT id FROM app_user WHERE id=? AND status='ACTIVE' FOR UPDATE",
+                    Long.class,actor).isEmpty()) throw ApiException.unauthorized();
+        } else if (!active(realm, actor)) throw ApiException.unauthorized();
         String sid = UUID.randomUUID().toString();
         String nonce = UUID.randomUUID().toString();
         Instant expiry = Instant.now().plus(REFRESH);

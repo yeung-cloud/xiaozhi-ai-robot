@@ -2,20 +2,21 @@
 import { computed, onMounted, ref } from 'vue'
 import { Button as VanButton } from 'vant'
 import 'vant/es/button/style'
+import RoleTemplates from './RoleTemplates.vue'
 import { api, message } from './session'
+
+import { emotions as presets } from '../../shared/face'
+import type { Definition } from '../../shared/persona'
 
 type Snapshot = {
   version: number
-  config: {
+  config: Definition & {
     chatHistory: { enabled: boolean }
     nickname: string
-    persona: { name: string; language: string; prompt: string; greeting: string }
-    voice: { provider: string; voiceId: string }
     audio: { volume: number }
     face: { preset: string; colors: { primary: string; secondary: string } }
   }
 }
-import { emotions as presets } from '../../shared/face'
 const props = defineProps<{ deviceId: string }>()
 const path = '/devices/' + encodeURIComponent(props.deviceId) + '/config'
 const snapshot = ref<Snapshot>()
@@ -24,6 +25,11 @@ const voices = ref<string[]>([])
 const error = ref('')
 const busy = ref(false)
 const saved = ref(false)
+
+function chooseRole(role: Definition) {
+  if (config.value) Object.assign(config.value,role)
+  saved.value = false
+}
 
 async function sync(save: boolean) {
   if (busy.value || (save && !snapshot.value)) return
@@ -57,6 +63,7 @@ onMounted(() => sync(false))
     <fieldset class="panel" :disabled="busy">
       <h2>称呼与对话</h2>
       <label>设备昵称<input v-model.trim="config.nickname" maxlength="64" placeholder="在我的设备中显示" /></label>
+      <RoleTemplates :current="config" @choose="chooseRole" />
       <label>角色名<input v-model.trim="config.persona.name" required maxlength="32" /></label>
       <label>性格提示词<textarea v-model="config.persona.prompt" rows="4" maxlength="1024"
         placeholder="例如，语气轻松，每次只问一个问题。"></textarea></label>

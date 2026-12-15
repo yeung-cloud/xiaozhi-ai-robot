@@ -81,6 +81,34 @@ services:
       <<: *health
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
 
+  admin-web:
+    profiles: [web]
+    build:
+      context: ../..
+      dockerfile: platform/deploy/web.Dockerfile
+      args:
+        CLIENT: admin-web
+        REALM: admin
+    depends_on:
+      admin-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${ADMIN_WEB_PORT:-8081}:80"
+
+  user-app:
+    profiles: [web]
+    build:
+      context: ../..
+      dockerfile: platform/deploy/web.Dockerfile
+      args:
+        CLIENT: user-app
+        REALM: app
+    depends_on:
+      admin-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${USER_APP_PORT:-8082}:80"
+
 volumes:
   mysql-data:
   redis-data:

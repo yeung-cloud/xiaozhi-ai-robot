@@ -90,3 +90,20 @@ nickname 最多 64 字符，角色名非空且最多 32，提示词最多 1024�
 - 设备配置新增 chatHistory.enabled，默认 true，旧客户端省略则保留原选择。关闭后平台立即丢弃新写入，既有记录保留。重新开启后新建语音会话。用户 GET /devices/{deviceId}/chats?size=30&cursor=... 按 id 倒序，size 1–100，第一页省略 cursor，nextCursor 为空表示末页。DELETE 同路径清空或追加 /{messageId} 删除单条，物理删除，仅限当前所有者自己的记录。解绑后无法查询，建议解绑前按需清空。无管理端正文接口。
 - 内网 POST /internal/devices/{deviceId}/chat-messages 使用独立服务令牌，传 sessionId、bindingId 和 messages（1–2 条，每条含 USER 或 ASSISTANT 的 role、content 和 ISO 8601 的 at）。bindingId 取语音连接初始内部配置的绑定历史序号，兼容省略。平台锁设备复查绑定序号、状态与开关，过期或未绑定静默丢弃。无音频字段落库。
 - 网关只在 platform 模式、已绑定且允许存储的会话收集文本。每角色最多 16384 个 UTF-16 单元。完成轮次按上游 itemId 等待迟到转写最多 1.5 秒，缺失时仅写现有文本。最多缓存 4 个待补全轮次、4 个在途请求，超载丢弃，2 秒超时，不重试，日志仅记录固定错误码。取消的未完成轮次不归档。
+
+## M9 管理台与 H5
+
+管理接口使用 /api/admin 前缀、管理员 JWT 和实时权限校验。用户、绑定、审计、角色列表接受 page（从 1 开始）、size（1–100，默认 20）、q，返回 items 和 more。
+
+| 接口 | 权限 | 行为 |
+| --- | --- | --- |
+| GET /users，PATCH /users/{id} | user:manage | ID、邮箱、昵称搜索。传 status 为 BANNED 或 ACTIVE。封禁撤销 APP 会话，保留绑定 |
+| GET /bindings | device:write | 搜索设备 ID、用户 ID 或邮箱。返回设备主键 id、deviceId、userId 与绑定时间 |
+| POST /devices/{id}/force-unbind?ownerId=… | device:write | 绑定页传当前用户 ID，事务内发现换主返回 409。兼容原无参数调用 |
+| GET /audit-logs | audit:read | q 匹配操作、目标类型或 ID，可按 actorType 的 ADMIN 或 APP 过滤。无 detail_json、提示词或聊天内容 |
+| GET /parameters，PUT /parameters/pairing.ttlSeconds | parameter:manage | 唯一公开参数为配对有效期，传整数 value，1–3600 秒，影响新配对会话 |
+| GET /voices，GET、POST /personas，PUT、DELETE /personas/{id} | persona:manage | 系统模板增删改查，使用配置相同的 persona 与 voice 两个对象，音色需在 DEVICE_VOICES 中或留空 |
+
+用户端 /api/app/personas 提供相同的模板操作。用户可读系统与个人模板，仅能更改自己的模板，管理端无法读取用户个人模板。选用模板将字段复制到配置草稿，保存配置后下次语音会话生效。模板后续更改不覆盖已保存配置。
+
+GET /api/app/devices/{deviceId} 仅返回本人的设备摘要、版本和连接状态。PATCH 同路径传 version、nickname，复用配置乐观锁和字节预算。H5 配置页仍通过 PUT 配置一起保存昵称。

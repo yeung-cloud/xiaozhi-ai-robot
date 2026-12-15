@@ -58,6 +58,12 @@ class PairingController {
         return service.devices(Long.parseLong(principal.getName()), page, size);
     }
 
+    @GetMapping("/api/app/devices/{deviceId}")
+    @SecurityRequirement(name="bearer")
+    public PairingService.Detail detail(@PathVariable @Pattern(regexp=DEVICE_ID) String deviceId, Principal principal) {
+        return service.detail(deviceId,Long.parseLong(principal.getName()));
+    }
+
     @DeleteMapping("/api/app/devices/{deviceId}/binding")
     @SecurityRequirement(name="bearer")
     public void unbind(@PathVariable @Pattern(regexp=DEVICE_ID) String deviceId, Principal principal, HttpServletRequest request) {
@@ -67,7 +73,8 @@ class PairingController {
     @PostMapping("/api/admin/devices/{id}/force-unbind")
     @SecurityRequirement(name="bearer")
     @PreAuthorize("hasAuthority('device:write')")
-    public void forceUnbind(@PathVariable @Positive long id, Principal principal, HttpServletRequest request) {
-        service.forceUnbind(id, Long.parseLong(principal.getName()), request.getRemoteAddr());
+    public void forceUnbind(@PathVariable @Positive long id, @RequestParam(required=false) @Positive Long ownerId,
+                            Principal principal, HttpServletRequest request) {
+        service.forceUnbind(id, ownerId, Long.parseLong(principal.getName()), request.getRemoteAddr());
     }
 }

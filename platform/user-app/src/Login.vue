@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { Button as VanButton, Field as VanField } from 'vant'
+import { message } from './session'
 import { saveReturn, takeReturn } from './pairing-return'
 import 'vant/es/button/style'
 import 'vant/es/field/style'
@@ -35,7 +36,7 @@ async function run(action: () => Promise<void>) {
   try {
     await action()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '网络异常，请重试'
+    error.value = message(e)
   } finally {
     busy.value = false
   }
@@ -88,16 +89,19 @@ onMounted(() => {
 
 <template>
   <form @submit.prevent="login">
+    <span class="robot" aria-hidden="true"></span>
     <h1>登录我的小智</h1>
     <p v-if="pairingToken">已收到设备配对链接，登录后请核对并确认绑定。</p>
-    <VanField v-model.trim="email" type="email" autocomplete="email" placeholder="邮箱地址" maxlength="254" />
-    <VanField v-model.trim="code" type="digit" autocomplete="one-time-code" placeholder="6 位验证码" maxlength="6">
+    <section class="panel">
+    <VanField aria-label="邮箱地址" v-model.trim="email" type="email" autocomplete="email" placeholder="邮箱地址" maxlength="254" />
+    <VanField aria-label="6 位验证码" inputmode="numeric" v-model.trim="code" type="digit" autocomplete="one-time-code" placeholder="6 位验证码" maxlength="6">
       <template #button>
         <VanButton size="small" native-type="button" :disabled="busy || wait > 0 || !email" @click="send">
           {{ wait ? wait + ' 秒后重发' : '发送验证码' }}
         </VanButton>
       </template>
     </VanField>
+    </section>
     <p role="status">{{ error || (wait ? '验证码已发送，10 分钟内有效' : '') }}</p>
     <VanButton block round color="#087966" :loading="busy" :disabled="!email || code.length !== 6" native-type="submit">
       登录
@@ -109,7 +113,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
-form { margin: 15vh auto; max-width: 400px; }
+form { margin: clamp(16px, 9vh, 96px) auto; max-width: 400px; text-align: center; }
+h1 { margin: 25px 0 30px; }
+.robot { transform: scale(1.4); }
+form .panel { padding: 10px; text-align: left; }
+form :deep(.van-field__control) { font-size: 16px; }
+form :deep(.van-field) { align-items: center; min-height: 58px; padding-inline: 10px; }
 p { min-height: 22px; color: #80512a; font-size: 14px; }
 form > button { margin-bottom: 14px; }
 </style>

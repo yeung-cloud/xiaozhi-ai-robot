@@ -1,6 +1,7 @@
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
+import { pages } from './navigation'
 import App from './App.vue'
 import Login from './Login.vue'
 import { useSession } from './session'
@@ -18,15 +19,15 @@ const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/login', component: Login },
-    { path: '/devices', component: () => import('./Devices.vue') },
-    { path: '/faces', component: () => import('./Faces.vue') },
+    ...pages.map(({ path, component }) => ({ path, component })),
     { path: '/:pathMatch(.*)*', redirect: '/devices' },
   ],
 })
 router.beforeEach(to => {
-  const signedIn = !!useSession().admin
-  if (!signedIn && to.path !== '/login') return '/login'
-  if (signedIn && to.path === '/login') return '/devices'
+  const session = useSession()
+  if (!session.admin) return to.path === '/login' || { path: '/login', query: { next: to.path } }
+  const allowed = pages.filter(page => session.can(page.permission))
+  if (!allowed.some(page => page.path === to.path)) return allowed[0]?.path ?? false
 })
 
 createApp(App).use(createPinia()).use(router).mount('#app')

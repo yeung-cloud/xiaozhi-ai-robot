@@ -1,0 +1,14 @@
+**
+!web/editor/face-assets.mjs
+!web/editor/face-assets.d.mts
+!platform/shared/**
+!platform/admin-web/src/**
+!platform/admin-web/index.html
+!platform/admin-web/*.json
+!platform/admin-web/vite.config.ts
+!platform/user-app/src/**
+!platform/user-app/index.html
+!platform/user-app/*.json
+!platform/user-app/vite.config.ts
+!platform/deploy/web.conf.template
+**/.env*

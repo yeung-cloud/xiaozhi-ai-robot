@@ -1,8 +1,10 @@
-# 仅供本地 Docker 网桥无法转发时使用，三个容器共享 MySQL 的网络命名空间。
+# 仅供本地 Docker 网桥无法转发时使用，各容器共享 MySQL 的网络命名空间。
 services:
   mysql:
     ports:
       - "127.0.0.1:${ADMIN_API_PORT:-8080}:8080"
+      - "127.0.0.1:${ADMIN_WEB_PORT:-8081}:8081"
+      - "127.0.0.1:${USER_APP_PORT:-8082}:8082"
   redis:
     network_mode: service:mysql
   admin-api:
@@ -11,3 +13,15 @@ services:
     environment:
       DB_URL: jdbc:mysql://127.0.0.1:3306/xiaozhi?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
       REDIS_HOST: 127.0.0.1
+  admin-web:
+    network_mode: service:mysql
+    ports: !reset []
+    environment:
+      API_HOST: 127.0.0.1
+      WEB_PORT: 8081
+  user-app:
+    network_mode: service:mysql
+    ports: !reset []
+    environment:
+      API_HOST: 127.0.0.1
+      WEB_PORT: 8082

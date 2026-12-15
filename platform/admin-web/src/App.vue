@@ -1,12 +1,17 @@
 <script setup lang="ts">
+import { pages } from './navigation'
 import { watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElConfigProvider, ElMessage } from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { useSession } from './session'
 
 const session = useSession()
 const router = useRouter()
-watch(() => session.admin, admin => { router.replace(admin ? '/devices' : '/login') })
+watch(() => session.admin, admin => {
+  const next = pages.find(page => page.path === router.currentRoute.value.query.next)
+  router.replace(admin ? next?.path ?? '/devices' : '/login')
+})
 
 async function logout() {
   try {
@@ -26,8 +31,16 @@ async function logout() {
     </div>
   </header>
   <nav class="layout row" v-if="session.admin">
-    <RouterLink to="/devices">设备</RouterLink>
-    <RouterLink v-if="session.can('face:manage')" to="/faces">表情预设</RouterLink>
+    <template v-for="page in pages" :key="page.path">
+      <RouterLink v-if="session.can(page.permission)" :to="page.path">{{ page.label }}</RouterLink>
+    </template>
   </nav>
-  <RouterView />
+  <ElConfigProvider :locale="zhCn"><RouterView /></ElConfigProvider>
 </template>
+
+<style scoped>
+nav { padding-top: 16px; flex-wrap: wrap; gap: 4px; }
+nav a { padding: 9px 16px; color: #47617a; text-decoration: none; border-radius: 10px; }
+nav a:hover { background: #e4efee; }
+nav .router-link-active { color: white; background: #087a71; }
+</style>

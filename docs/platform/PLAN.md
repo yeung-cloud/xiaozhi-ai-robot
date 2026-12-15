@@ -164,3 +164,10 @@ V5 插入 sys_param 的 pairing.ttlSeconds。签发时以该参数行串行分�
 - 回滚先停聊天写入，回退网关与静态资源。回退到 M7 API 前备份数据库，从 device_config.config_json 移除 chatHistory（M7 严格拒绝未知字段），保留偏好备份，恢复 M8 时先恢复偏好再开启写入。Flyway 使用升级前备份或兼容 V7 迁移的回滚包。
 - CoreS3 与真实上游 NOT_TESTED。手动扫码绑定后新建语音会话，核对文字、关闭保存、删除及换绑隔离。切换表情验证情绪和双色，检查音量、断网重连、解绑回到配对页、屏幕显示和长时间堆内存变化。
 - M8 验证通过。admin-api 的 `mvn -q -B verify` 47 项，MySQL 8.4 和 Redis 7.4 使用 Testcontainers。网关目录 `npm test` 77 项，firmware 的 `npm test` 404 + 161 + 77 项（含网关）。两端 `npm run build` 成功。Chrome 360px 模拟 API 验证了表情创建与应用、聊天查看与删除。
+
+## M9 实施补充
+
+- 核对差异补充：M5 已有邮箱、按 UA 选择的微信登录、加密暂存扫码令牌和绑定流程，M7 已有配置编辑器。M9 延续现有 H5 路径处理与内存会话，新增设备详情、模板选择与个人模板、移动端布局和表情眼睑预览。管理台以 Vue Router 和 Pinia 权限组织设备、用户、绑定、角色、表情、审计和参数页。
+- V8 增加管理权限和初始角色模板。系统参数只允许修改已有运行时消费者的 pairing.ttlSeconds。封禁撤销 APP 会话，解绑按现有流程清理设备配置。前端复用一个多阶段镜像定义，部署、人工验证与回滚见 [管理台与 H5 部署](../admin-platform.md)。
+- admin-api 的 `mvn -q -B verify` 通过 52 项，两个前端的 `npm run build` 通过。两端均无既有前端测试框架。默认 Compose 配置校验和镜像构建成功，本机默认网桥下 API 无法连接 MySQL 和 Redis。使用 compose.local.yml 后 5 个容器健康，Chrome 以 1280px 管理台及 360px H5 联调真实本地 API。验证了注册、开发邮箱码、绑定链接、模板、配置、表情、聊天单删与清空、审核、参数、强制解绑、封禁与审计。配对请求和聊天写入由脚本直接调用内网接口。另以 320px 和 414px 模拟微信两种 UA 和授权回跳，未访问真实微信。
+- NOT_TESTED 包括真实邮件和微信授权、公网部署、生产 TLS、真实上游和 CoreS3。硬件验证沿用 M8 步骤。
